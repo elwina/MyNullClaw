@@ -1757,15 +1757,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
                             if (store.get("sidecar_path")) |v| if (v == .string) {
                                 self.memory.search.store.sidecar_path = try self.allocator.dupe(u8, v.string);
                             };
-                            if (store.get("qdrant_url")) |v| if (v == .string) {
-                                self.memory.search.store.qdrant_url = try self.allocator.dupe(u8, v.string);
-                            };
-                            if (store.get("qdrant_collection")) |v| if (v == .string) {
-                                self.memory.search.store.qdrant_collection = try self.allocator.dupe(u8, v.string);
-                            };
-                            if (store.get("qdrant_api_key")) |v| if (v == .string) {
-                                self.memory.search.store.qdrant_api_key = try decryptSecretField(self.allocator, self.config_path, v.string);
-                            };
                             if (store.get("ann_candidate_multiplier")) |v| if (v == .integer) {
                                 if (v.integer >= 0) {
                                     const raw_u64: u64 = @intCast(v.integer);

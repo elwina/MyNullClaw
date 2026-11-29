@@ -37,11 +37,7 @@ pub const llm_reranker = @import("retrieval/llm_reranker.zig");
 pub const vector = @import("vector/math.zig");
 pub const vector_store = @import("vector/store.zig");
 pub const embeddings = @import("vector/embeddings.zig");
-pub const embeddings_gemini = @import("vector/embeddings_gemini.zig");
-pub const embeddings_voyage = @import("vector/embeddings_voyage.zig");
-pub const embeddings_ollama = @import("vector/embeddings_ollama.zig");
 pub const provider_router = @import("vector/provider_router.zig");
-pub const store_qdrant = @import("vector/store_qdrant.zig");
 pub const vector_key = @import("vector/key_codec.zig");
 pub const circuit_breaker = @import("vector/circuit_breaker.zig");
 pub const outbox = @import("vector/outbox.zig");
@@ -90,7 +86,6 @@ pub const VectorResult = vector_store.VectorResult;
 pub const HealthStatus = vector_store.HealthStatus;
 pub const SqliteSharedVectorStore = vector_store.SqliteSharedVectorStore;
 pub const SqliteSidecarVectorStore = vector_store.SqliteSidecarVectorStore;
-pub const QdrantVectorStore = store_qdrant.QdrantVectorStore;
 pub const freeVectorResults = vector_store.freeVectorResults;
 pub const VectorOutbox = outbox.VectorOutbox;
 pub const CircuitBreaker = circuit_breaker.CircuitBreaker;
@@ -541,8 +536,8 @@ pub const Memory = struct {
 pub const ResolvedConfig = struct {
     primary_backend: []const u8,
     retrieval_mode: []const u8, // "disabled" | "keyword" | "hybrid"
-    vector_mode: []const u8, // "none" | "sqlite_shared" | "sqlite_sidecar" | "sqlite_ann" | "qdrant"
-    embedding_provider: []const u8, // "none" | "openai" | "gemini" | "voyage" | "ollama" | "auto"
+    vector_mode: []const u8, // "none" | "sqlite_shared" | "sqlite_sidecar" | "sqlite_ann"
+    embedding_provider: []const u8, // "none" | "openai" | "auto" | "custom:<url>"
     rollout_mode: []const u8,
     vector_sync_mode: []const u8, // "best_effort" | "durable_outbox"
     hygiene_enabled: bool,
@@ -1057,31 +1052,13 @@ pub fn initRuntime(
 
         // 2. Resolve vector store mode based on config.search.store.kind
         //    "auto"           → sqlite_shared if primary is sqlite-based, else sqlite_sidecar
-        //    "qdrant"         → QdrantVectorStore via REST API
         //    "sqlite_shared"  → explicit sqlite shared (requires sqlite-based primary)
         //    "sqlite_sidecar" → explicit sqlite sidecar (separate vectors.db)
         //    "sqlite_ann"     → sqlite shared + ANN prefilter (experimental)
         var db_handle_for_outbox: ?*c.sqlite3 = null;
         const store_kind = config.search.store.kind;
 
-        if (std.mem.eql(u8, store_kind, "qdrant")) {
-            // Qdrant via REST API
-            if (config.search.store.qdrant_url.len == 0) {
-                log.warn("vector store kind 'qdrant' requires search.store.qdrant_url to be set", .{});
-                break :vec_plane;
-            }
-            const qdrant = store_qdrant.QdrantVectorStore.init(allocator, .{
-                .url = config.search.store.qdrant_url,
-                .api_key = if (config.search.store.qdrant_api_key.len > 0) config.search.store.qdrant_api_key else null,
-                .collection_name = config.search.store.qdrant_collection,
-                .dimensions = config.search.dimensions,
-            }) catch |err| {
-                log.warn("qdrant vector store init failed: {}", .{err});
-                break :vec_plane;
-            };
-            vs_iface = qdrant.store();
-            resolved_vector_mode = "qdrant";
-        } else if (!build_options.enable_sqlite) {
+        if (!build_options.enable_sqlite) {
             log.warn("vector store kind '{s}' requires build with enable_sqlite=true", .{store_kind});
             break :vec_plane;
         } else {
@@ -2213,17 +2190,18 @@ test "initRuntime durable_outbox uses max of embed/vector retry config" {
     try std.testing.expectEqualStrings("durable_outbox", rt.resolved.vector_sync_mode);
 }
 
-test "initRuntime resolves best_effort vector sync when outbox backend unavailable" {
+test "initRuntime resolves best_effort vector sync when vector plane unavailable" {
     try requireBackendEnabledForTests("none");
 
+    // Regression: qdrant store was removed in minimal-claw phase 6b; the
+    // degrade path is now exercised via sqlite_shared on a non-sqlite primary.
     var rt = initRuntime(std.testing.allocator, &.{
         .backend = "none",
         .search = .{
             .provider = "openai",
             .query = .{ .hybrid = .{ .enabled = true } },
             .store = .{
-                .kind = "qdrant",
-                .qdrant_url = "http://127.0.0.1:6333",
+                .kind = "sqlite_shared",
             },
             .sync = .{
                 .mode = "durable_outbox",
@@ -2232,12 +2210,12 @@ test "initRuntime resolves best_effort vector sync when outbox backend unavailab
     }, "/tmp") orelse return error.TestUnexpectedResult;
     defer rt.deinit();
 
-    try std.testing.expect(rt._vector_store != null);
+    try std.testing.expect(rt._vector_store == null);
     try std.testing.expect(rt._outbox == null);
     try std.testing.expectEqualStrings("best_effort", rt.resolved.vector_sync_mode);
 }
 
-test "initRuntime fail_fast returns null when durable outbox is unavailable" {
+test "initRuntime fail_fast returns null when vector plane unavailable" {
     try requireBackendEnabledForTests("none");
 
     const rt = initRuntime(std.testing.allocator, &.{
@@ -2246,8 +2224,7 @@ test "initRuntime fail_fast returns null when durable outbox is unavailable" {
             .provider = "openai",
             .query = .{ .hybrid = .{ .enabled = true } },
             .store = .{
-                .kind = "qdrant",
-                .qdrant_url = "http://127.0.0.1:6333",
+                .kind = "sqlite_shared",
             },
             .sync = .{
                 .mode = "durable_outbox",
@@ -2515,11 +2492,7 @@ test {
     _ = vector;
     _ = vector_store;
     _ = embeddings;
-    _ = embeddings_gemini;
-    _ = embeddings_voyage;
-    _ = embeddings_ollama;
     _ = provider_router;
-    _ = store_qdrant;
     _ = circuit_breaker;
     _ = outbox;
     _ = chunker;

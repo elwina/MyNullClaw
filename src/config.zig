@@ -1147,14 +1147,7 @@ pub const Config = struct {
         // Channels
         try self.writeChannelsSection(w);
 
-        var serialized_memory = self.memory;
-        if (serialized_memory.search.store.qdrant_api_key.len > 0) {
-            serialized_memory.search.store.qdrant_api_key = try store.encryptSecret(self.allocator, serialized_memory.search.store.qdrant_api_key);
-        }
-        defer if (serialized_memory.search.store.qdrant_api_key.ptr != self.memory.search.store.qdrant_api_key.ptr) {
-            self.allocator.free(serialized_memory.search.store.qdrant_api_key);
-        };
-        try writePrettyField(self.allocator, w, "  ", "memory", serialized_memory, ",\n");
+        try writePrettyField(self.allocator, w, "  ", "memory", self.memory, ",\n");
         var serialized_gateway = self.gateway;
         serialized_gateway.paired_tokens = try hashGatewayTokensForStorage(self.allocator, self.gateway.paired_tokens);
         defer freeGatewayTokensForStorage(self.allocator, serialized_gateway.paired_tokens);
@@ -4965,7 +4958,6 @@ test "save encrypts persisted api keys and parse decrypts them" {
             .api_key = "agent-secret",
         },
     };
-    cfg.memory.search.store.qdrant_api_key = "qdrant-secret";
 
     try cfg.save();
 
@@ -4980,7 +4972,6 @@ test "save encrypts persisted api keys and parse decrypts them" {
         "rel-key-b",
         "gsk-secret",
         "agent-secret",
-        "qdrant-secret",
     };
     for (secret_values) |secret| {
         try std.testing.expect(std.mem.indexOf(u8, content, secret) == null);
@@ -5001,7 +4992,6 @@ test "save encrypts persisted api keys and parse decrypts them" {
     try std.testing.expectEqualStrings("rel-key-b", loaded.reliability.api_keys[1]);
     try std.testing.expectEqualStrings("gsk-secret", loaded.model_routes[0].api_key.?);
     try std.testing.expectEqualStrings("agent-secret", loaded.agents[0].api_key.?);
-    try std.testing.expectEqualStrings("qdrant-secret", loaded.memory.search.store.qdrant_api_key);
 }
 
 test "getProviderKey returns null for missing provider" {
