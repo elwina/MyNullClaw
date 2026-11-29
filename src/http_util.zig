@@ -2103,17 +2103,22 @@ fn servePreferCurlHeaderTest(ctx: *CredentialedCurlFallbackServerCtx) void {
 
     var buf: [2048]u8 = undefined;
     var filled: usize = 0;
+    var expected_total: ?usize = null;
     while (filled < buf.len) {
+        // Read exactly Content-Length bytes instead of one speculative extra
+        // read: curl can coalesce headers and body into a single segment, and
+        // the old extra read then blocked until --max-time (exit 28 on Windows).
+        if (expected_total == null) {
+            if (std.mem.indexOf(u8, buf[0..filled], "\r\n\r\n")) |header_end| {
+                expected_total = header_end + 4 + (requestContentLength(buf[0..filled]) orelse 0);
+            }
+        }
+        if (expected_total) |total| {
+            if (filled >= total) break;
+        }
         const n = conn.stream.read(buf[filled..]) catch return;
         if (n == 0) break;
         filled += n;
-        if (std.mem.indexOf(u8, buf[0..filled], "\r\n\r\n") != null) {
-            if (filled < buf.len) {
-                const more = conn.stream.read(buf[filled..]) catch 0;
-                filled += more;
-            }
-            break;
-        }
     }
 
     const request = buf[0..filled];
@@ -2141,6 +2146,19 @@ fn servePreferCurlHeaderTest(ctx: *CredentialedCurlFallbackServerCtx) void {
         "\r\n" ++
         "{\"ok\":true}";
     conn.stream.writeAll(response) catch {};
+}
+
+fn requestContentLength(request: []const u8) ?usize {
+    const header_end = std.mem.indexOf(u8, request, "\r\n\r\n") orelse return null;
+    var lines = std.mem.splitSequence(u8, request[0..header_end], "\r\n");
+    _ = lines.next();
+    while (lines.next()) |line| {
+        if (std.ascii.startsWithIgnoreCase(line, "Content-Length:")) {
+            const value = std.mem.trim(u8, line["Content-Length:".len..], " \t");
+            return std.fmt.parseInt(usize, value, 10) catch null;
+        }
+    }
+    return null;
 }
 
 test "prepareCurlHeaderArg rejects newline injection" {
