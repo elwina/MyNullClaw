@@ -10139,7 +10139,7 @@ test "Agent forces follow-through retry for streaming deferred promise" {
                 };
             }
 
-            // Regression: A2A streaming replies like this must trigger a follow-up iteration.
+            // Regression: streaming replies like this must trigger a follow-up iteration.
             const deferred = "Found the Workstream Board (project ID 4). Let me get the Kanban columns (buckets) for it.";
             callback(callback_ctx, providers.StreamChunk.textDelta(deferred));
             callback(callback_ctx, providers.StreamChunk.finalChunk());

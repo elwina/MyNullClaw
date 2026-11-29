@@ -94,7 +94,7 @@ fn applyConfigPatchFields(cfg: *Config, raw_parsed: ?std.json.Parsed(std.json.Va
 
     var root_obj: std.json.ObjectMap = .empty;
     defer root_obj.deinit(cfg.allocator);
-    const patch_fields = [_][]const u8{ "gateway", "a2a", "tools", "memory" };
+    const patch_fields = [_][]const u8{ "gateway", "tools", "memory" };
     for (patch_fields) |field| {
         const value = rp.value.object.get(field) orelse continue;
         if (value == .object) try root_obj.put(cfg.allocator, field, value);
@@ -796,25 +796,8 @@ test "applyConfigPatchFields maps generic wizard config fields" {
         \\    "idempotency_ttl_secs": 30,
         \\    "paired_tokens": ["nullhub-local-test"]
         \\  },
-        \\  "a2a": {
-        \\    "enabled": true,
-        \\    "multi_modal": true,
-        \\    "name": "Desktop Overlay"
-        \\  },
         \\  "tools": {
-        \\    "media": {
-        \\      "audio": {
-        \\        "enabled": true,
-        \\        "language": "en",
-        \\        "models": [
-        \\          {
-        \\            "provider": "openai",
-        \\            "model": "whisper-1",
-        \\            "base_url": "https://api.openai.com/v1/audio/transcriptions"
-        \\          }
-        \\        ]
-        \\      }
-        \\    }
+        \\    "shell_timeout_secs": 45
         \\  },
         \\  "memory": {
         \\    "profile": "minimal_none",
@@ -834,14 +817,7 @@ test "applyConfigPatchFields maps generic wizard config fields" {
     try std.testing.expectEqual(@as(u64, 30), cfg.gateway.idempotency_ttl_secs);
     try std.testing.expectEqual(@as(usize, 1), cfg.gateway.paired_tokens.len);
     try std.testing.expectEqualStrings("nullhub-local-test", cfg.gateway.paired_tokens[0]);
-    try std.testing.expect(cfg.a2a.enabled);
-    try std.testing.expect(cfg.a2a.multi_modal);
-    try std.testing.expectEqualStrings("Desktop Overlay", cfg.a2a.name);
-    try std.testing.expect(cfg.audio_media.enabled);
-    try std.testing.expectEqualStrings("openai", cfg.audio_media.provider);
-    try std.testing.expectEqualStrings("whisper-1", cfg.audio_media.model);
-    try std.testing.expectEqualStrings("en", cfg.audio_media.language.?);
-    try std.testing.expectEqualStrings("https://api.openai.com/v1/audio/transcriptions", cfg.audio_media.base_url.?);
+    try std.testing.expectEqual(@as(u64, 45), cfg.tools.shell_timeout_secs);
     try std.testing.expectEqualStrings("minimal_none", cfg.memory.profile);
     try std.testing.expectEqualStrings("none", cfg.memory.backend);
     try std.testing.expect(!cfg.memory.auto_save);

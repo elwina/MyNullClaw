@@ -111,23 +111,6 @@ pub const ProviderEntry = struct {
     }
 };
 
-// ── Audio media config (tools.media.audio) ─────────────────────
-
-pub const AudioMediaConfig = struct {
-    enabled: bool = true,
-    provider: []const u8 = "groq",
-    model: []const u8 = "whisper-large-v3",
-    base_url: ?[]const u8 = null,
-    language: ?[]const u8 = null,
-
-    /// Audio transcription endpoints carry provider credentials. Keep the same
-    /// URL boundary as provider base URLs: HTTPS for remote hosts, plain HTTP
-    /// only for explicit local/private endpoints, and no query/fragment.
-    pub fn isValidBaseUrl(raw: []const u8) bool {
-        return ProviderEntry.isValidBaseUrl(raw);
-    }
-};
-
 // ── Sub-config structs ──────────────────────────────────────────
 
 pub const DiagnosticsConfig = struct {
@@ -943,19 +926,6 @@ pub const GatewayConfig = struct {
     /// (Telegram, Discord, Slack, …) are unaffected. Default false to keep
     /// behavior unchanged for existing deployments.
     webhook_sync_for_workers: bool = false,
-};
-
-// ── A2A (Agent-to-Agent) protocol config ────────────────────────
-
-pub const A2aConfig = struct {
-    enabled: bool = false,
-    name: []const u8 = "NullClaw",
-    description: []const u8 = "AI assistant",
-    url: []const u8 = "",
-    version: []const u8 = "1.0.0",
-    /// When true, the agent card advertises multi_modal capability,
-    /// signalling that the gateway's model accepts image/file attachments.
-    multi_modal: bool = false,
 };
 
 // ── Composio config ─────────────────────────────────────────────

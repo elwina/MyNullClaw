@@ -57,7 +57,6 @@ pub const bootstrap = @import("bootstrap/root.zig");
 // Phase 3: Networking
 pub const gateway = @import("gateway.zig");
 pub const channels = @import("channels/root.zig");
-pub const a2a = @import("a2a.zig");
 
 // Phase 4: Extensions
 pub const security = @import("security/root.zig");
@@ -92,7 +91,6 @@ pub const rag = @import("rag.zig");
 pub const skillforge = @import("skillforge.zig");
 pub const verbose = @import("verbose.zig");
 pub const tunnel = @import("tunnel.zig");
-pub const voice = @import("voice.zig");
 
 test {
     // Run tests from all imported modules

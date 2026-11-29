@@ -1678,7 +1678,7 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
         }
     }
 
-    // Tools (including tools.media.audio)
+    // Tools
     if (root.get("tools")) |tl| {
         if (tl == .object) {
             if (tl.object.get("shell_timeout_secs")) |v| {
@@ -1707,45 +1707,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
             }
             if (tl.object.get("trigger_punctuation")) |v| {
                 if (v == .string) self.tools.trigger_punctuation = try self.allocator.dupe(u8, v.string);
-            }
-            // tools.media.audio → self.audio_media
-            if (tl.object.get("media")) |media| {
-                if (media == .object) {
-                    if (media.object.get("audio")) |audio| {
-                        if (audio == .object) {
-                            if (audio.object.get("enabled")) |v| {
-                                if (v == .bool) self.audio_media.enabled = v.bool;
-                            }
-                            if (audio.object.get("language")) |v| {
-                                if (v == .string) self.audio_media.language = try self.allocator.dupe(u8, v.string);
-                            }
-                            // models[0] → provider, model, base_url, language (override)
-                            if (audio.object.get("models")) |models| {
-                                if (models == .array and models.array.items.len > 0) {
-                                    const m0 = models.array.items[0];
-                                    if (m0 == .object) {
-                                        if (m0.object.get("provider")) |v| {
-                                            if (v == .string) self.audio_media.provider = try self.allocator.dupe(u8, v.string);
-                                        }
-                                        if (m0.object.get("model")) |v| {
-                                            if (v == .string) self.audio_media.model = try self.allocator.dupe(u8, v.string);
-                                        }
-                                        if (m0.object.get("base_url")) |v| {
-                                            if (v == .string) self.audio_media.base_url = try self.allocator.dupe(u8, v.string);
-                                        }
-                                        if (m0.object.get("language")) |v| {
-                                            if (v == .string) {
-                                                // Free prior allocation from audio.language if it was set above
-                                                if (self.audio_media.language) |prev| self.allocator.free(prev);
-                                                self.audio_media.language = try self.allocator.dupe(u8, v.string);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -2318,30 +2279,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
             }
             if (co.object.get("allow_override")) |v| {
                 if (v == .bool) self.cost.allow_override = v.bool;
-            }
-        }
-    }
-
-    // A2A (Agent-to-Agent protocol)
-    if (root.get("a2a")) |a2a| {
-        if (a2a == .object) {
-            if (a2a.object.get("enabled")) |v| {
-                if (v == .bool) self.a2a.enabled = v.bool;
-            }
-            if (a2a.object.get("name")) |v| {
-                if (v == .string) self.a2a.name = try self.allocator.dupe(u8, v.string);
-            }
-            if (a2a.object.get("description")) |v| {
-                if (v == .string) self.a2a.description = try self.allocator.dupe(u8, v.string);
-            }
-            if (a2a.object.get("url")) |v| {
-                if (v == .string) self.a2a.url = try self.allocator.dupe(u8, v.string);
-            }
-            if (a2a.object.get("version")) |v| {
-                if (v == .string) self.a2a.version = try self.allocator.dupe(u8, v.string);
-            }
-            if (a2a.object.get("multi_modal")) |v| {
-                if (v == .bool) self.a2a.multi_modal = v.bool;
             }
         }
     }

@@ -97,7 +97,6 @@ pub const ChannelsConfig = config_types.ChannelsConfig;
 pub const MemoryConfig = config_types.MemoryConfig;
 pub const TunnelConfig = config_types.TunnelConfig;
 pub const GatewayConfig = config_types.GatewayConfig;
-pub const A2aConfig = config_types.A2aConfig;
 pub const ComposioConfig = config_types.ComposioConfig;
 pub const SecretsConfig = config_types.SecretsConfig;
 pub const BrowserComputerUseConfig = config_types.BrowserComputerUseConfig;
@@ -120,7 +119,6 @@ pub const McpServerConfig = config_types.McpServerConfig;
 pub const ModelPricing = config_types.ModelPricing;
 pub const ToolsConfig = config_types.ToolsConfig;
 pub const ProviderEntry = config_types.ProviderEntry;
-pub const AudioMediaConfig = config_types.AudioMediaConfig;
 pub const DmScope = config_types.DmScope;
 pub const IdentityLink = config_types.IdentityLink;
 pub const SessionConfig = config_types.SessionConfig;
@@ -181,7 +179,6 @@ pub const Config = struct {
     // Top-level fields
     workspace_dir_override: ?[]const u8 = null, // User-specified workspace path (if set, overrides default)
     providers: []const ProviderEntry = &.{},
-    audio_media: AudioMediaConfig = .{},
     default_provider: []const u8 = "openrouter",
     default_model: ?[]const u8 = null,
     legacy_default_provider_detected: bool = false,
@@ -211,7 +208,6 @@ pub const Config = struct {
     memory: MemoryConfig = .{},
     tunnel: TunnelConfig = .{},
     gateway: GatewayConfig = .{},
-    a2a: A2aConfig = .{},
     composio: ComposioConfig = .{},
     secrets: SecretsConfig = .{},
     browser: BrowserConfig = .{},
@@ -1182,7 +1178,6 @@ pub const Config = struct {
         serialized_gateway.paired_tokens = try hashGatewayTokensForStorage(self.allocator, self.gateway.paired_tokens);
         defer freeGatewayTokensForStorage(self.allocator, serialized_gateway.paired_tokens);
         try writePrettyField(self.allocator, w, "  ", "gateway", serialized_gateway, ",\n");
-        try writePrettyField(self.allocator, w, "  ", "a2a", self.a2a, ",\n");
         var serialized_tunnel = self.tunnel;
         if (serialized_tunnel.cloudflare) |*cloudflare| {
             cloudflare.token = try self.encryptConfigSecret(&store, cloudflare.token);
@@ -1286,31 +1281,6 @@ pub const Config = struct {
         try writePrettyJsonInline(self.allocator, w, self.tools.trigger_modifiers, "    ");
         try w.print(",\n    \"trigger_punctuation\": ", .{});
         try writePrettyJsonInline(self.allocator, w, self.tools.trigger_punctuation, "    ");
-        // tools.media.audio
-        {
-            const am = self.audio_media;
-            const is_default = am.enabled and
-                std.mem.eql(u8, am.provider, "groq") and
-                std.mem.eql(u8, am.model, "whisper-large-v3") and
-                am.base_url == null and am.language == null;
-            if (!is_default) {
-                try w.print(",\n    \"media\": {{\n      \"audio\": {{\n", .{});
-                try w.print("        \"enabled\": {s}", .{if (am.enabled) "true" else "false"});
-                if (am.language) |lang| {
-                    try w.print(",\n        \"language\": ", .{});
-                    try writeJsonStr(w, lang);
-                }
-                try w.print(",\n        \"models\": [{{\"provider\": ", .{});
-                try writeJsonStr(w, am.provider);
-                try w.print(", \"model\": ", .{});
-                try writeJsonStr(w, am.model);
-                if (am.base_url) |bu| {
-                    try w.print(", \"base_url\": ", .{});
-                    try writeJsonStr(w, bu);
-                }
-                try w.print("}}]\n      }}\n    }}", .{});
-            }
-        }
         try w.print("\n  }},\n", .{});
 
         try writePrettyField(self.allocator, w, "  ", "hardware", self.hardware, ",\n");
@@ -1341,7 +1311,6 @@ pub const Config = struct {
         InvalidHttpSearchFallbackProvider,
         InvalidProviderApiMode,
         InvalidProviderBaseUrl,
-        InvalidAudioMediaBaseUrl,
         InvalidMcpTransport,
         MissingMcpCommand,
         MissingMcpHttpUrl,
@@ -1454,11 +1423,6 @@ pub const Config = struct {
                 }
             }
         }
-        if (self.audio_media.base_url) |base_url| {
-            if (!config_types.AudioMediaConfig.isValidBaseUrl(base_url)) {
-                return ValidationError.InvalidAudioMediaBaseUrl;
-            }
-        }
         for (self.http_request.search_fallback_providers) |provider| {
             if (!config_types.HttpRequestConfig.isValidSearchFallbackProviderName(provider)) {
                 return ValidationError.InvalidHttpSearchFallbackProvider;
@@ -1525,7 +1489,6 @@ pub const Config = struct {
             ValidationError.InvalidHttpSearchFallbackProvider => std.debug.print("Config error: http_request.search_fallback_providers entries must be valid providers and cannot be 'auto'.\n", .{}),
             ValidationError.InvalidProviderApiMode => std.debug.print("Config error: models.providers.<name>.api_mode must be 'chat_completions' or 'responses'.\n", .{}),
             ValidationError.InvalidProviderBaseUrl => std.debug.print("Config error: models.providers.<name>.base_url and custom: provider URLs must be absolute http(s) URLs with no query/fragment; plain HTTP is allowed only for localhost/private hosts.\n", .{}),
-            ValidationError.InvalidAudioMediaBaseUrl => std.debug.print("Config error: tools.media.audio.models[0].base_url must be an absolute http(s) URL with no query/fragment; plain HTTP is allowed only for localhost/private hosts.\n", .{}),
             ValidationError.InvalidMcpTransport => std.debug.print("Config error: mcp_servers.<name>.transport must be 'stdio' or 'http'.\n", .{}),
             ValidationError.MissingMcpCommand => std.debug.print("Config error: mcp_servers.<name>.command is required when transport='stdio'.\n", .{}),
             ValidationError.MissingMcpHttpUrl => std.debug.print("Config error: mcp_servers.<name>.url is required when transport='http'.\n", .{}),
@@ -2747,33 +2710,6 @@ test "validation rejects remote http_request search base URL over plain http" {
     };
     cfg.http_request.search_base_url = "http://searx.example.com/search";
     try std.testing.expectError(Config.ValidationError.InvalidHttpSearchBaseUrl, cfg.validate());
-}
-
-test "validation accepts local tools media audio base URL over plain http" {
-    var cfg = Config{
-        .workspace_dir = "/tmp/yc",
-        .config_path = "/tmp/yc/config.json",
-        .default_model = "x",
-        .allocator = std.testing.allocator,
-    };
-    cfg.audio_media.base_url = "http://localhost:9090/v1/audio/transcriptions";
-    try cfg.validate();
-}
-
-test "validation rejects unsafe tools media audio base URL" {
-    var cfg = Config{
-        .workspace_dir = "/tmp/yc",
-        .config_path = "/tmp/yc/config.json",
-        .default_model = "x",
-        .allocator = std.testing.allocator,
-    };
-    // Regression: STT requests include Authorization headers, so remote
-    // plaintext endpoints and token-in-query endpoints must fail validation.
-    cfg.audio_media.base_url = "http://stt.example.com/v1/audio/transcriptions";
-    try std.testing.expectError(Config.ValidationError.InvalidAudioMediaBaseUrl, cfg.validate());
-
-    cfg.audio_media.base_url = "https://stt.example.com/v1/audio/transcriptions?access_token=test";
-    try std.testing.expectError(Config.ValidationError.InvalidAudioMediaBaseUrl, cfg.validate());
 }
 
 test "validation accepts local diagnostics otel endpoint over plain http" {
@@ -4853,49 +4789,6 @@ test "save escapes provider string fields" {
     try std.testing.expectEqualStrings("nullclaw \"agent\"", openai.get("user_agent").?.string);
 }
 
-test "save escapes tools media audio string fields" {
-    const allocator = std.testing.allocator;
-    var tmp = std.testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    const base = try @import("compat").fs.Dir.wrap(tmp.dir).realpathAlloc(allocator, ".");
-    defer allocator.free(base);
-    const config_path = try std.fmt.allocPrint(allocator, "{s}/config.json", .{base});
-    defer allocator.free(config_path);
-
-    var cfg = Config{
-        .workspace_dir = base,
-        .config_path = config_path,
-        .allocator = allocator,
-    };
-    cfg.secrets.encrypt = false;
-    cfg.audio_media.provider = "local-\"stt";
-    cfg.audio_media.model = "whisper-\"custom";
-    cfg.audio_media.base_url = "https://api.example.com/v1/\"audio";
-    cfg.audio_media.language = "en-\"US";
-
-    try cfg.save();
-
-    const file = try std_compat.fs.openFileAbsolute(config_path, .{});
-    defer file.close();
-    const content = try file.readToEndAlloc(allocator, 64 * 1024);
-    defer allocator.free(content);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, content, .{});
-    defer parsed.deinit();
-
-    const tools = parsed.value.object.get("tools").?.object;
-    const media = tools.get("media").?.object;
-    const audio = media.get("audio").?.object;
-    const models = audio.get("models").?.array;
-    const model = models.items[0].object;
-
-    try std.testing.expectEqualStrings("en-\"US", audio.get("language").?.string);
-    try std.testing.expectEqualStrings("local-\"stt", model.get("provider").?.string);
-    try std.testing.expectEqualStrings("whisper-\"custom", model.get("model").?.string);
-    try std.testing.expectEqualStrings("https://api.example.com/v1/\"audio", model.get("base_url").?.string);
-}
-
 test "parseJson reads max_streaming_prompt_bytes from provider config" {
     // GAP-1/2: Regression — field was missing from config_parse.zig so setting
     // max_streaming_prompt_bytes in config.json had no effect.
@@ -5319,24 +5212,6 @@ test "save encrypts persisted api keys and parse decrypts them" {
     try std.testing.expectEqualStrings("tskey-secret", loaded.tunnel.tailscale.?.auth_key.?);
 }
 
-test "json parse tools.media.audio section" {
-    const allocator = std.testing.allocator;
-    const json =
-        \\{"tools": {"media": {"audio": {"enabled": true, "language": "en", "models": [{"provider": "openai", "model": "whisper-1", "base_url": "https://api.openai.com/v1/audio/transcriptions"}]}}}}
-    ;
-    var cfg = Config{ .workspace_dir = "/tmp/yc", .config_path = "/tmp/yc/config.json", .allocator = allocator };
-    try cfg.parseJson(json);
-    try std.testing.expect(cfg.audio_media.enabled);
-    try std.testing.expectEqualStrings("openai", cfg.audio_media.provider);
-    try std.testing.expectEqualStrings("whisper-1", cfg.audio_media.model);
-    try std.testing.expectEqualStrings("https://api.openai.com/v1/audio/transcriptions", cfg.audio_media.base_url.?);
-    try std.testing.expectEqualStrings("en", cfg.audio_media.language.?);
-    allocator.free(cfg.audio_media.provider);
-    allocator.free(cfg.audio_media.model);
-    allocator.free(cfg.audio_media.base_url.?);
-    allocator.free(cfg.audio_media.language.?);
-}
-
 test "getProviderKey returns null for missing provider" {
     const cfg = Config{
         .workspace_dir = "/tmp/yc",
@@ -5536,19 +5411,6 @@ test "getProviderChatTemplateEnableThinkingParam defaults to false" {
     try std.testing.expect(!cfg.getProviderChatTemplateEnableThinkingParam("custom:https://other.example/v1"));
 }
 
-test "audio_media defaults" {
-    const cfg = Config{
-        .workspace_dir = "/tmp/yc",
-        .config_path = "/tmp/yc/config.json",
-        .allocator = std.testing.allocator,
-    };
-    try std.testing.expect(cfg.audio_media.enabled);
-    try std.testing.expectEqualStrings("groq", cfg.audio_media.provider);
-    try std.testing.expectEqualStrings("whisper-large-v3", cfg.audio_media.model);
-    try std.testing.expect(cfg.audio_media.base_url == null);
-    try std.testing.expect(cfg.audio_media.language == null);
-}
-
 test "defaultProviderKey returns key for default provider" {
     const allocator = std.testing.allocator;
     const json =
@@ -5595,20 +5457,6 @@ test "sandboxEnabled defaults to true and honors explicit override" {
 
     cfg.security.sandbox.enabled = true;
     try std.testing.expect(cfg.sandboxEnabled());
-}
-
-test "tools.media.audio with language only parses correctly" {
-    const allocator = std.testing.allocator;
-    const json =
-        \\{"tools": {"media": {"audio": {"language": "ru"}}}}
-    ;
-    var cfg = Config{ .workspace_dir = "/tmp/yc", .config_path = "/tmp/yc/config.json", .allocator = allocator };
-    try cfg.parseJson(json);
-    try std.testing.expectEqualStrings("ru", cfg.audio_media.language.?);
-    // provider/model remain defaults (string literals, not allocated)
-    try std.testing.expectEqualStrings("groq", cfg.audio_media.provider);
-    try std.testing.expectEqualStrings("whisper-large-v3", cfg.audio_media.model);
-    allocator.free(cfg.audio_media.language.?);
 }
 
 test "parse agents.defaults.heartbeat with every string" {
@@ -5777,18 +5625,6 @@ test "save roundtrip preserves heartbeat dispatch settings" {
     try std.testing.expectEqualStrings("-100123", loaded.heartbeat.delivery_peer_id.?);
     try std.testing.expectEqualStrings("77", loaded.heartbeat.delivery_thread_id.?);
     try std.testing.expect(!loaded.heartbeat.delivery_best_effort);
-}
-
-test "tools.media.audio disabled" {
-    const allocator = std.testing.allocator;
-    const json =
-        \\{"tools": {"media": {"audio": {"enabled": false}}}}
-    ;
-    var cfg = Config{ .workspace_dir = "/tmp/yc", .config_path = "/tmp/yc/config.json", .allocator = allocator };
-    try cfg.parseJson(json);
-    try std.testing.expect(!cfg.audio_media.enabled);
-    // defaults remain
-    try std.testing.expectEqualStrings("groq", cfg.audio_media.provider);
 }
 
 // Regression test for #869 and #901: when `allow_from` carries numeric user
