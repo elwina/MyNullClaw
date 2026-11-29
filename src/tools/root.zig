@@ -2,7 +2,7 @@
 //!
 //! Provides a common Tool vtable, ToolResult/ToolSpec types, and implementations
 //! for shell execution, file I/O, HTTP requests, git operations, memory tools,
-//! scheduling, delegation, browser, and image tools.
+//! scheduling, and delegation tools.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -102,13 +102,6 @@ pub const memory_list = @import("memory_list.zig");
 pub const memory_forget = @import("memory_forget.zig");
 pub const schedule = @import("schedule.zig");
 pub const delegate = @import("delegate.zig");
-pub const browser = @import("browser.zig");
-pub const image = @import("image.zig");
-pub const composio = @import("composio.zig");
-pub const screenshot = @import("screenshot.zig");
-pub const browser_open = @import("browser_open.zig");
-pub const hardware_info = @import("hardware_info.zig");
-pub const hardware_memory = @import("hardware_memory.zig");
 pub const cron_add = @import("cron_add.zig");
 pub const cron_list = @import("cron_list.zig");
 pub const cron_remove = @import("cron_remove.zig");
@@ -116,14 +109,11 @@ pub const cron_runs = @import("cron_runs.zig");
 pub const cron_run = @import("cron_run.zig");
 pub const cron_update = @import("cron_update.zig");
 pub const message = @import("message.zig");
-pub const pushover = @import("pushover.zig");
 pub const schema = @import("schema.zig");
 pub const web_search = @import("web_search.zig");
 pub const web_fetch = @import("web_fetch.zig");
 pub const file_append = @import("file_append.zig");
 pub const spawn = @import("spawn.zig");
-pub const i2c = @import("i2c.zig");
-pub const spi = @import("spi.zig");
 pub const path_security = @import("path_security.zig");
 pub const process_util = @import("process_util.zig");
 pub const calculator = @import("calculator.zig");
@@ -352,11 +342,6 @@ pub fn allTools(
         web_search_base_url: ?[]const u8 = null,
         web_search_provider: []const u8 = "auto",
         web_search_fallback_providers: []const []const u8 = &.{},
-        browser_enabled: bool = false,
-        screenshot_enabled: bool = false,
-        composio_api_key: ?[]const u8 = null,
-        browser_open_domains: ?[]const []const u8 = null,
-        hardware_boards: ?[]const []const u8 = null,
         mcp_server_configs: []const @import("../config_types.zig").McpServerConfig = &.{},
         agents: ?[]const @import("../config.zig").NamedAgentConfig = null,
         configured_providers: []const @import("../config_types.zig").ProviderEntry = &.{},
@@ -471,10 +456,6 @@ pub fn allTools(
     try list.append(allocator, gt.tool());
 
     // Tools without workspace_dir
-    const it = try allocator.create(image.ImageInfoTool);
-    it.* = .{};
-    try list.append(allocator, it.tool());
-
     const calt = try allocator.create(calculator.CalculatorTool);
     calt.* = .{};
     try list.append(allocator, calt.tool());
@@ -527,11 +508,6 @@ pub fn allTools(
     try list.append(allocator, sp.tool());
 
     if (opts.http_enabled) {
-        // Pushover notification tool (network egress, gated with HTTP tools).
-        const pt = try allocator.create(pushover.PushoverTool);
-        pt.* = .{ .workspace_dir = workspace_dir };
-        try list.append(allocator, pt.tool());
-
         const ht = try allocator.create(http_request.HttpRequestTool);
         ht.* = .{
             .allowed_domains = opts.http_allowed_domains,
@@ -555,44 +531,6 @@ pub fn allTools(
             .allowed_domains = opts.http_allowed_domains,
         };
         try list.append(allocator, wft.tool());
-    }
-
-    if (opts.browser_enabled) {
-        const bt = try allocator.create(browser.BrowserTool);
-        bt.* = .{};
-        try list.append(allocator, bt.tool());
-    }
-
-    if (opts.screenshot_enabled) {
-        const sst = try allocator.create(screenshot.ScreenshotTool);
-        sst.* = .{ .workspace_dir = workspace_dir };
-        try list.append(allocator, sst.tool());
-    }
-
-    if (opts.composio_api_key) |api_key| {
-        const ct = try allocator.create(composio.ComposioTool);
-        ct.* = .{ .api_key = api_key, .entity_id = "default" };
-        try list.append(allocator, ct.tool());
-    }
-
-    if (opts.browser_open_domains) |domains| {
-        const bot = try allocator.create(browser_open.BrowserOpenTool);
-        bot.* = .{ .allowed_domains = domains };
-        try list.append(allocator, bot.tool());
-    }
-
-    if (opts.hardware_boards) |boards| {
-        const hbi = try allocator.create(hardware_info.HardwareBoardInfoTool);
-        hbi.* = .{ .boards = boards };
-        try list.append(allocator, hbi.tool());
-
-        const hmt = try allocator.create(hardware_memory.HardwareMemoryTool);
-        hmt.* = .{ .boards = boards };
-        try list.append(allocator, hmt.tool());
-
-        const i2ct = try allocator.create(i2c.I2cTool);
-        i2ct.* = .{};
-        try list.append(allocator, i2ct.tool());
     }
 
     // MCP tools — connect to configured servers and register their tools.
@@ -661,7 +599,7 @@ pub fn deinitTools(allocator: std.mem.Allocator, tools: []const Tool) void {
 /// Create restricted tool set for subagents.
 /// Includes: shell, file_read, file_write, file_edit, file_append, file_delete,
 /// file_read_hashed, file_edit_hashed, git, http (if enabled).
-/// Excludes: message, spawn, delegate, schedule, memory, composio, browser —
+/// Excludes: message, spawn, delegate, schedule, memory —
 /// to prevent infinite loops and cross-channel side effects.
 pub fn subagentTools(
     allocator: std.mem.Allocator,
@@ -930,16 +868,15 @@ test "tool spec generation" {
 test "all tools includes extras when enabled" {
     const tools = try allTools(std.testing.allocator, "/tmp/yc_test", .{
         .http_enabled = true,
-        .browser_enabled = true,
     });
     defer deinitTools(std.testing.allocator, tools);
 
     // Order: shell, file_read, file_write, file_edit, file_append, file_delete,
-    //        file_read_hashed, file_edit_hashed, git, image_info, calculator,
+    //        file_read_hashed, file_edit_hashed, git, calculator,
     //        sqlite_query, anonymize_text, memory_store, memory_recall,
-    //        memory_list, memory_forget, delegate, schedule, spawn, pushover,
-    //        http_request, web_search, web_fetch, browser = 25
-    try std.testing.expectEqual(@as(usize, 25), tools.len);
+    //        memory_list, memory_forget, delegate, schedule, spawn,
+    //        http_request, web_search, web_fetch = 22
+    try std.testing.expectEqual(@as(usize, 22), tools.len);
 }
 
 test "all tools excludes extras when disabled" {
@@ -947,10 +884,10 @@ test "all tools excludes extras when disabled" {
     defer deinitTools(std.testing.allocator, tools);
 
     // Order: shell, file_read, file_write, file_edit, file_append, file_delete,
-    //        file_read_hashed, file_edit_hashed, git, image_info, calculator,
+    //        file_read_hashed, file_edit_hashed, git, calculator,
     //        sqlite_query, anonymize_text, memory_store, memory_recall,
-    //        memory_list, memory_forget, delegate, schedule, spawn = 20
-    try std.testing.expectEqual(@as(usize, 20), tools.len);
+    //        memory_list, memory_forget, delegate, schedule, spawn = 19
+    try std.testing.expectEqual(@as(usize, 19), tools.len);
 }
 
 test "all tools apply configured descriptions and enabled filters" {
@@ -976,7 +913,7 @@ test "all tools apply configured descriptions and enabled filters" {
 
     try std.testing.expect(!saw_shell);
     try std.testing.expect(saw_file_read);
-    try std.testing.expectEqual(@as(usize, 19), tools.len);
+    try std.testing.expectEqual(@as(usize, 18), tools.len);
 }
 
 test "all tools defers shell sandbox initialization by default" {
@@ -1436,12 +1373,8 @@ test "every tool from allTools has useful schema semantics" {
     const ws_path = try @import("compat").fs.Dir.wrap(tmp.dir).realpathAlloc(alloc, ".");
     defer alloc.free(ws_path);
 
-    const browser_domains = [_][]const u8{"example.com"};
     const tools = try allTools(alloc, ws_path, .{
         .http_enabled = true,
-        .browser_enabled = true,
-        .screenshot_enabled = true,
-        .browser_open_domains = &browser_domains,
     });
     defer deinitTools(alloc, tools);
 

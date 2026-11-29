@@ -19,7 +19,6 @@ const core_tool_names = [_][]const u8{
     "file_read_hashed",
     "file_edit_hashed",
     "git",
-    "image_info",
     "memory_store",
     "memory_recall",
     "memory_list",
@@ -32,13 +31,6 @@ const core_tool_names = [_][]const u8{
 
 const optional_tool_names = [_][]const u8{
     "http_request",
-    "browser",
-    "screenshot",
-    "composio",
-    "browser_open",
-    "hardware_board_info",
-    "hardware_memory",
-    "i2c",
 };
 
 const ChannelMode = enum {
@@ -67,13 +59,6 @@ fn runtimeHasTool(runtime_tools: ?[]const Tool, name: []const u8) bool {
 
 fn optionalToolEnabledByConfig(cfg: *const Config, name: []const u8) bool {
     if (std.mem.eql(u8, name, "http_request")) return cfg.http_request.enabled;
-    if (std.mem.eql(u8, name, "browser")) return cfg.browser.enabled;
-    if (std.mem.eql(u8, name, "screenshot")) return cfg.browser.enabled;
-    if (std.mem.eql(u8, name, "composio")) return cfg.composio.enabled and cfg.composio.api_key != null;
-    if (std.mem.eql(u8, name, "browser_open")) return cfg.browser.allowed_domains.len > 0;
-    if (std.mem.eql(u8, name, "hardware_board_info")) return cfg.hardware.enabled;
-    if (std.mem.eql(u8, name, "hardware_memory")) return cfg.hardware.enabled;
-    if (std.mem.eql(u8, name, "i2c")) return cfg.hardware.enabled;
     return false;
 }
 
