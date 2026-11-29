@@ -1399,7 +1399,6 @@ fn runSkills(allocator: std.mem.Allocator, sub_args: []const []const u8) !void {
             \\Commands:
             \\  list [--json]                 List installed skills
             \\  install <source>              Install from GitHub URL or path
-            \\  install --name <query>        Search registry and install best match
             \\  remove <name>                 Remove a skill
             \\  info <name> [--json]          Show skill details
             \\
@@ -1448,54 +1447,29 @@ fn runSkills(allocator: std.mem.Allocator, sub_args: []const []const u8) !void {
         }
     } else if (std.mem.eql(u8, subcmd, "install")) {
         if (sub_args.len < 2) {
-            std.debug.print("Usage: nullclaw skills install <source> | --name <query>\n", .{});
+            std.debug.print("Usage: nullclaw skills install <source>\n", .{});
             std_compat.process.exit(1);
         }
-        var install_name: ?[]const u8 = null;
         var direct_source: ?[]const u8 = null;
         var i: usize = 1;
         while (i < sub_args.len) : (i += 1) {
             const arg = sub_args[i];
-            if (std.mem.eql(u8, arg, "--name")) {
-                if (i + 1 >= sub_args.len) {
-                    std.debug.print("Usage: nullclaw skills install --name <query>\n", .{});
-                    std_compat.process.exit(1);
-                }
-                if (install_name != null or direct_source != null) {
-                    std.debug.print("Provide only one install target.\n", .{});
-                    std_compat.process.exit(1);
-                }
-                install_name = sub_args[i + 1];
-                i += 1;
-                continue;
-            }
             if (std.mem.startsWith(u8, arg, "--")) {
                 std.debug.print("Unknown skills install option: {s}\n", .{arg});
                 std_compat.process.exit(1);
             }
-            if (direct_source != null or install_name != null) {
+            if (direct_source != null) {
                 std.debug.print("Provide only one install target.\n", .{});
                 std_compat.process.exit(1);
             }
             direct_source = arg;
         }
-        if (install_name == null and direct_source == null) {
-            std.debug.print("Usage: nullclaw skills install <source> | --name <query>\n", .{});
+        if (direct_source == null) {
+            std.debug.print("Usage: nullclaw skills install <source>\n", .{});
             std_compat.process.exit(1);
         }
         var install_error_detail: ?[]u8 = null;
         defer if (install_error_detail) |msg| allocator.free(msg);
-        if (install_name) |query| {
-            yc.skills.installSkillByNameWithDetail(allocator, query, cfg.workspace_dir, &install_error_detail) catch |err| {
-                if (install_error_detail) |msg| {
-                    std.debug.print("{s}\n", .{msg});
-                }
-                std.debug.print("Failed to install skill: {s}\n", .{@errorName(err)});
-                std_compat.process.exit(1);
-            };
-            std.debug.print("Skill installed from registry search: {s}\n", .{query});
-            return;
-        }
         yc.skills.installSkillWithDetail(allocator, direct_source.?, cfg.workspace_dir, &install_error_detail) catch |err| {
             if (install_error_detail) |msg| {
                 std.debug.print("{s}\n", .{msg});
