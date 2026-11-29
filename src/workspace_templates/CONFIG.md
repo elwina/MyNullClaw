@@ -16,7 +16,6 @@ It is intentionally scoped to the most common onboarding fields, not the full co
 - `memory.backend`: backend selected during onboarding.
 - `memory.profile`: derived from the backend choice.
 - `memory.auto_save`: backend-specific default chosen by onboarding.
-- `tunnel.provider`: one of `none`, `cloudflare`, `ngrok`, `tailscale`.
 - `agents.defaults.heartbeat`: onboarding normally leaves heartbeat at runtime defaults (`every: 30m`, `enabled: false`) until you edit it manually.
 
 ## Autonomy Settings

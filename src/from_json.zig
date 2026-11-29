@@ -16,7 +16,6 @@ const WizardAnswers = struct {
     api_key: ?[]const u8 = null,
     model: ?[]const u8 = null,
     memory: ?std.json.Value = null,
-    tunnel: ?[]const u8 = null,
     autonomy: ?[]const u8 = null,
     gateway_port: ?u16 = null,
     /// Override config/workspace directory (used by nullhub for instance isolation).
@@ -25,13 +24,6 @@ const WizardAnswers = struct {
 };
 
 const AutonomySelectionError = error{InvalidAutonomyLevel};
-
-fn isKnownTunnelProvider(tunnel: []const u8) bool {
-    for (onboard.tunnel_options) |option| {
-        if (std.mem.eql(u8, option, tunnel)) return true;
-    }
-    return false;
-}
 
 fn applyAutonomySelection(cfg: *Config, autonomy: []const u8) AutonomySelectionError!void {
     if (std.mem.eql(u8, autonomy, "supervised")) {
@@ -559,15 +551,6 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !void {
         }
     }
 
-    // Apply tunnel provider
-    if (answers.tunnel) |t| {
-        if (!isKnownTunnelProvider(t)) {
-            std.debug.print("error: invalid tunnel provider '{s}'\n", .{t});
-            std_compat.process.exit(1);
-        }
-        cfg.tunnel.provider = try cfg.allocator.dupe(u8, t);
-    }
-
     // Apply autonomy level
     if (answers.autonomy) |a| {
         applyAutonomySelection(&cfg, a) catch {
@@ -648,12 +631,6 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !void {
 test "from_json requires JSON argument" {
     // Cannot easily test process.exit in-process; just verify the function signature compiles.
     // The real integration test is: nullclaw --from-json '{"provider":"openrouter"}'
-}
-
-test "isKnownTunnelProvider validates wizard options" {
-    try std.testing.expect(isKnownTunnelProvider("none"));
-    try std.testing.expect(isKnownTunnelProvider("cloudflare"));
-    try std.testing.expect(!isKnownTunnelProvider("invalid-tunnel"));
 }
 
 test "applyAutonomySelection rejects invalid value" {

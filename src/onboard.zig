@@ -1408,7 +1408,6 @@ fn selectDefaultFetchedModel(models: []const []const u8, default_model: []const 
     return default_model;
 }
 
-pub const tunnel_options = [_][]const u8{ "none", "cloudflare", "ngrok", "tailscale" };
 pub const autonomy_options = [_][]const u8{ "supervised", "autonomous", "fully_autonomous", "yolo" };
 pub const wizard_memory_backend_order = [_][]const u8{
     "hybrid",
@@ -1861,18 +1860,6 @@ pub fn runWizard(allocator: std.mem.Allocator) !void {
     cfg.memory.auto_save = backends[mem_idx].auto_save_default;
     try out.print("  -> {s}\n\n", .{backends[mem_idx].label});
 
-    // ── Step 5: Tunnel ──
-    try out.writeAll("  Step 5/8: Tunnel\n");
-    try out.writeAll("    [1] none\n    [2] cloudflare\n    [3] ngrok\n    [4] tailscale\n");
-    try out.writeAll("  Choice [1]: ");
-    const tunnel_idx = promptChoice(out, &input_buf, tunnel_options.len, 0) orelse {
-        try out.writeAll("\n  Aborted.\n");
-        try out.flush();
-        return;
-    };
-    cfg.tunnel.provider = tunnel_options[tunnel_idx];
-    try out.print("  -> {s}\n\n", .{tunnel_options[tunnel_idx]});
-
     // ── Step 6: Autonomy level ──
     try out.writeAll("  Step 6/8: Autonomy level\n");
     try out.writeAll("    [1] supervised\n    [2] autonomous\n    [3] fully_autonomous\n    [4] yolo\n");
@@ -1977,7 +1964,6 @@ pub fn runWizard(allocator: std.mem.Allocator) !void {
     else
         "not required"});
     try out.print("  [OK] Memory:     {s}\n", .{cfg.memory.backend});
-    try out.print("  [OK] Tunnel:     {s}\n", .{cfg.tunnel.provider});
     try out.print("  [OK] Workspace:  {s}\n", .{cfg.workspace_dir});
     try out.print("  [OK] Config:     {s}\n", .{cfg.config_path});
     try out.writeAll("\n  Next steps:\n");
@@ -3738,14 +3724,6 @@ test "readLine returns null on empty read" {
     // We can't test stdin directly in unit tests, but we can validate
     // the function signature and constants
     _ = &buf;
-}
-
-test "tunnel_options has 4 entries" {
-    try std.testing.expect(tunnel_options.len == 4);
-    try std.testing.expectEqualStrings("none", tunnel_options[0]);
-    try std.testing.expectEqualStrings("cloudflare", tunnel_options[1]);
-    try std.testing.expectEqualStrings("ngrok", tunnel_options[2]);
-    try std.testing.expectEqualStrings("tailscale", tunnel_options[3]);
 }
 
 test "autonomy_options has 4 entries" {

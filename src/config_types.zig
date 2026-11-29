@@ -1,7 +1,6 @@
 const std = @import("std");
 const net_security = @import("net_security.zig");
 const search_base_url = @import("search_base_url.zig");
-const tunnel_mod = @import("tunnel.zig");
 
 /// Default context token budget used by agent compaction/context management.
 /// Runtime fallback (`DEFAULT_CONTEXT_TOKENS`).
@@ -885,16 +884,6 @@ pub const MemorySummarizerConfig = struct {
     summary_max_tokens: u32 = 500,
     auto_extract_semantic: bool = true,
 };
-
-// ── Tunnel config ───────────────────────────────────────────────
-
-// Re-export tunnel config types from tunnel.zig so config parsing stays
-// aligned with the runtime tunnel factory shape.
-pub const CloudflareTunnelConfig = tunnel_mod.CloudflareTunnelConfig;
-pub const TailscaleTunnelConfig = tunnel_mod.TailscaleTunnelConfig;
-pub const NgrokTunnelConfig = tunnel_mod.NgrokTunnelConfig;
-pub const CustomTunnelConfig = tunnel_mod.CustomTunnelConfig;
-pub const TunnelConfig = tunnel_mod.TunnelFullConfig;
 
 // ── Gateway config ──────────────────────────────────────────────
 

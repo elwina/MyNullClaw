@@ -1220,15 +1220,12 @@ fn effectiveRequestReadTimeoutSecs(config_opt: ?*const Config) u64 {
     return REQUEST_TIMEOUT_SECS;
 }
 
-fn ensureSafeGatewayBind(host: []const u8, config_opt: ?*const Config, tunnel_url_opt: ?[]const u8) !void {
+fn ensureSafeGatewayBind(host: []const u8, config_opt: ?*const Config) !void {
     if (!isPublicBindHost(host)) return;
     if (config_opt) |cfg| {
         if (cfg.gateway.allow_public_bind) return;
     }
-    if (tunnel_url_opt) |url| {
-        if (url.len > 0) return;
-    }
-    return error.PublicBindRequiresTunnel;
+    return error.PublicBindRequiresOverride;
 }
 
 fn clientIdentifierFromAddress(address: std_compat.net.Address, buf: *[64]u8) []const u8 {
@@ -2362,16 +2359,13 @@ fn listenGatewayAddress(addr: std_compat.net.Address, daemon_mode: bool) !std_co
 /// Run the HTTP gateway. Binds to host:port and serves HTTP requests.
 /// Endpoints: GET /health, GET /ready, GET /status, GET /doctor, POST /pair, POST /logout, POST /webhook, POST /qq
 /// If config_ptr is null, loads config internally (for backward compatibility).
-/// `tunnel_url_opt` should contain the daemon's active external tunnel URL when
-/// one is available; a non-null value allows non-loopback binds without setting
-/// `gateway.allow_public_bind=true`.
+/// Non-loopback binds require `gateway.allow_public_bind=true`.
 pub fn run(
     allocator: std.mem.Allocator,
     host: []const u8,
     port: u16,
     config_ptr: ?*const Config,
     event_bus: ?*bus_mod.Bus,
-    tunnel_url_opt: ?[]const u8,
 ) !void {
     health.markComponentOk("gateway");
 
@@ -2397,7 +2391,7 @@ pub fn run(
     defer if (owned_config) |*c| c.deinit();
     const max_body = if (config_opt) |cfg| cfg.gateway.max_body_size_bytes else MAX_BODY_SIZE;
     const request_timeout_secs = effectiveRequestReadTimeoutSecs(config_opt);
-    try ensureSafeGatewayBind(host, config_opt, tunnel_url_opt);
+    try ensureSafeGatewayBind(host, config_opt);
     if (public_bind) {
         const addr = try std_compat.net.Address.resolveIp(host, port);
         server_opt = try listenGatewayAddress(addr, daemon_mode);
@@ -3285,13 +3279,15 @@ test "scoped webhook rate limits stay independent per route and client" {
     try std.testing.expect(allowScopedWebhook(&state, "telegram", "203.0.113.11"));
 }
 
-test "ensureSafeGatewayBind rejects public host without tunnel or override" {
+test "ensureSafeGatewayBind rejects public host without explicit override" {
     var cfg = Config{
         .workspace_dir = "/tmp",
         .config_path = "/tmp/config.json",
         .allocator = std.testing.allocator,
     };
-    try std.testing.expectError(error.PublicBindRequiresTunnel, ensureSafeGatewayBind("0.0.0.0", &cfg, null));
+    // Regression: deny-by-default public bind policy must hold after tunnel
+    // removal; only gateway.allow_public_bind=true may lift it.
+    try std.testing.expectError(error.PublicBindRequiresOverride, ensureSafeGatewayBind("0.0.0.0", &cfg));
 }
 
 test "ensureSafeGatewayBind allows public host when explicitly enabled" {
@@ -3301,16 +3297,7 @@ test "ensureSafeGatewayBind allows public host when explicitly enabled" {
         .allocator = std.testing.allocator,
     };
     cfg.gateway.allow_public_bind = true;
-    try ensureSafeGatewayBind("0.0.0.0", &cfg, null);
-}
-
-test "ensureSafeGatewayBind allows public host when tunnel is active" {
-    var cfg = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = std.testing.allocator,
-    };
-    try ensureSafeGatewayBind("0.0.0.0", &cfg, "https://public.example");
+    try ensureSafeGatewayBind("0.0.0.0", &cfg);
 }
 
 test "shouldSyncWebhookForWorker requires opt-in and stored token" {
@@ -4734,7 +4721,7 @@ test "run returns AddressInUse when port is already bound" {
 
     // Regression: a conflict must be returned before any gateway/runtime
     // allocation; otherwise this fail-first allocator would return OutOfMemory.
-    const result = run(failing.allocator(), "127.0.0.1", bound_port, &cfg, null, null);
+    const result = run(failing.allocator(), "127.0.0.1", bound_port, &cfg, null);
     try std.testing.expectError(error.AddressInUse, result);
 }
 
@@ -4749,6 +4736,6 @@ test "run rejects unsafe public bind before address resolution" {
 
     // Regression: deny-by-default policy must run before DNS, port probing, or
     // gateway allocation for a non-loopback host.
-    const result = run(failing.allocator(), "example.com", 3000, &cfg, null, null);
-    try std.testing.expectError(error.PublicBindRequiresTunnel, result);
+    const result = run(failing.allocator(), "example.com", 3000, &cfg, null);
+    try std.testing.expectError(error.PublicBindRequiresOverride, result);
 }

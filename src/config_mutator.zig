@@ -42,7 +42,6 @@ const allowed_exact_paths = [_][]const u8{
     "memory.auto_save",
     "gateway.host",
     "gateway.port",
-    "tunnel.provider",
     primary_model_path,
 };
 

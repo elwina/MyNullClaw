@@ -90,7 +90,6 @@ pub const integrations = @import("integrations.zig");
 pub const rag = @import("rag.zig");
 pub const skillforge = @import("skillforge.zig");
 pub const verbose = @import("verbose.zig");
-pub const tunnel = @import("tunnel.zig");
 
 test {
     // Run tests from all imported modules
