@@ -12,9 +12,9 @@ Read `AGENTS.md` before any code change. It is the authoritative engineering pro
 # Requires exactly Zig 0.16.0 (verify: zig version)
 zig build                           # dev build
 zig build -Doptimize=ReleaseSmall   # release build (target: <1 MB binary)
-zig build test --summary all        # run all 5,300+ tests (must pass with 0 leaks)
+zig build test --summary all        # run all 4,800+ tests (must pass with 0 leaks)
 zig fmt src/                        # format all source files
-zig fmt --check src/                # check formatting (used by pre-commit hook)
+zig fmt --check src/                # check formatting (run before committing)
 ```
 
 Primary validation command is `zig build test --summary all` (project-wide). Individual files can still be run with `zig test <file>.zig` when needed.
@@ -22,30 +22,28 @@ Primary validation command is `zig build test --summary all` (project-wide). Ind
 ### Build Flags
 
 ```bash
-zig build -Dchannels=telegram,cli   # compile only specific channels (default: all)
+zig build -Dchannels=qq             # compile only the QQ channel (default: all)
 zig build -Dengines=base,sqlite     # compile only specific memory engines (default: base,sqlite)
 zig build -Dtarget=x86_64-linux-musl  # cross-compile for target triple
 zig build -Dversion=2026.3.1        # override CalVer version string
 ```
 
-Channel tokens: `all`, `none`, or comma-separated names (`cli`, `telegram`, `discord`, `slack`, `signal`, `matrix`, `web`, `nostr`, `irc`, `email`, `imessage`, `whatsapp`, `mattermost`, `lark`, `dingtalk`, `line`, `onebot`, `qq`, `maixcam`).
+Channel tokens: `all`, `none`, or `qq` (the only channel kept in this fork).
 
-Engine tokens: `base`/`minimal` (enables `none`, `markdown`, `memory`, `api`), `sqlite`, `lucid`, `redis`, `lancedb`, `postgres`, `all`.
+Engine tokens: `base`/`minimal` (enables `none`, `markdown`, `memory`), `sqlite`, `all`.
 
 ## Git Hooks
 
-Activate once per clone:
+This fork removed the upstream `.githooks/` directory. Run the checks manually before committing; GitHub CI (`ci.yml`) enforces them on push/PR:
 
 ```bash
-git config core.hooksPath .githooks
+zig fmt --check src/
+zig build test --summary all
 ```
-
-- **pre-commit**: blocks if `zig fmt --check src/` fails
-- **pre-push**: blocks if `zig build test --summary all` fails
 
 ## Project Overview
 
-NullClaw is an autonomous AI assistant runtime written in Zig 0.16.0. Hard constraints: 678 KB binary, ~1 MB peak RSS, <2 ms startup. Every dependency and abstraction has a measurable size/memory cost. Only two external dependencies: vendored SQLite (with build-time SHA256 hash verification) and `websocket.zig` (pinned commit).
+NullClaw is an autonomous AI assistant runtime written in Zig 0.16.0. This fork is a personal minimal claw: QQ channel only, OpenAI-compatible provider line, cron + MCP kept. Hard constraints: <1 MB binary, minimal peak RSS, fast startup. Every dependency and abstraction has a measurable size/memory cost. Only one external dependency: vendored SQLite (with build-time SHA256 hash verification); WebSocket support is in-tree (`src/websocket.zig`).
 
 ## Architecture
 
@@ -61,11 +59,11 @@ Defined in `src/root.zig`. Phases mirror deployment dependencies:
 2. **Agent**: `agent`, `session`, `providers`, `memory`
 3. **Networking**: `gateway`, `channels`
 4. **Extensions**: `security`, `cron`, `health`, `tools`, `identity`, `cost`, `observability`, `heartbeat`, `runtime`, `mcp`, `subagent`, `auth`, `multimodal`, `agent_routing`
-5. **Hardware/Integrations**: `hardware`, `peripherals`, `rag`, `skillforge`, `tunnel`, `voice`
+5. **Integrations**: `integrations`, `verbose`
 
 ### Key Entry Points
 
-- `src/main.zig` - CLI command routing (`agent`, `gateway`, `onboard`, `doctor`, `status`, `service`, `cron`, `channel`, `memory`, `skills`, `hardware`, `migrate`, `workspace`, `capabilities`, `models`, `auth`, `update`, `history`)
+- `src/main.zig` - CLI command routing (`agent`, `gateway`, `service`, `config`, `status`, `version`, `onboard`, `doctor`, `cron`, `channel`, `skills`, `memory`, `history`, `workspace`, `capabilities`, `models`, `mcp`, `help`)
 - `src/root.zig` - Module hierarchy and public API exports (also serves as library root)
 - `src/config.zig` - JSON config loading (~30 sub-config structs from `config_types.zig`, loads from `~/.nullclaw/config.json`)
 - `src/agent.zig` - Agent orchestration (delegates to `src/agent/root.zig`)
@@ -74,18 +72,16 @@ Defined in `src/root.zig`. Phases mirror deployment dependencies:
 
 ### Subsystem Directories
 
-- `src/providers/` - AI model providers. 9 core implementations + 41+ OpenAI-compatible services via `compatible.zig`. Factory in `factory.zig`, single source of truth for provider URLs and auth styles.
+- `src/providers/` - AI model providers. OpenAI-compatible line only: `openai.zig` plus compatible services via `compatible.zig`. Factory in `factory.zig`, single source of truth for provider URLs and auth styles.
 - `src/channels/` - Messaging channels. Each implements `Channel.VTable` (`start`, `stop`, `send`, `name`, `healthCheck`). Factory in `root.zig`.
 - `src/tools/` - Tool implementations. Each implements `Tool.VTable` (`execute`, `name`, `description`, `parameters_json`). Tools receive args as `JsonObjectMap` and return `ToolResult`. Factory in `root.zig`.
-- `src/memory/` - Layered architecture: **engines** (SQLite, Markdown, LRU, Redis, PostgreSQL, LanceDB, Lucid, ClickHouse, API, None) and **retrieval** (hybrid search, RRF, embeddings). Engines conditionally compiled via build flags.
+- `src/memory/` - Layered architecture: **engines** (SQLite, Markdown, LRU, None) and **retrieval** (hybrid search, RRF, local embeddings). Engines conditionally compiled via build flags.
 - `src/security/` - Policy enforcement (`policy.zig`), pairing (`pairing.zig`), encrypted secrets (`secrets.zig`), sandbox backends (`landlock.zig`, `firejail.zig`, `bubblewrap.zig`, `docker.zig`, `detect.zig`).
 - `src/agent/` - Agent loop internals: `dispatcher.zig` (tool call parsing), `compaction.zig` (history trimming), `prompt.zig` (system prompt builder), `memory_loader.zig` (context injection), `commands.zig` (agent-mode commands). Config defaults are `max_tool_iterations = 1000` and `max_history_messages = 100` (see `src/config_types.zig`).
 
 ### Provider Boundary Notes
 
 - Keep canonical tool names in the runtime and prompt layer. Provider-specific quirks should be normalized at the provider boundary when possible.
-- `src/providers/ollama.zig` already normalizes common local-model tool-name drift such as `tool.shell` -> `shell`, `tools.file_read` -> `file_read`, and `scheduler_tool` / `schedule_tool` -> `schedule`.
-- If a local model invents another wrapper-style tool name, prefer extending the Ollama normalization helper and adding a regression test instead of teaching alternate names to the tool registry or prompt text.
 
 ### Dependency Direction
 
@@ -104,7 +100,7 @@ var cfg = try Config.load(arena.allocator());
 defer cfg.deinit();
 ```
 
-Key config sections: `models.providers` (API keys/endpoints), `agents` (named agent configs), `channels` (per-channel settings), `memory` (backend/search/lifecycle), `gateway` (port/host/pairing), `security` (sandbox/audit/autonomy), `autonomy` (level/limits/allowlists), `runtime` (native/docker/wasm).
+Key config sections: `models.providers` (API keys/endpoints), `agents` (named agent configs), `channels` (per-channel settings), `memory` (backend/search/lifecycle), `gateway` (port/host/pairing), `security` (sandbox/audit/autonomy), `autonomy` (level/limits/allowlists), `runtime` (native/docker/cloudflare).
 
 ## Zig 0.16.0 API Gotchas
 
