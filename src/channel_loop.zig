@@ -45,11 +45,6 @@ fn providerHasStartupCredentials(
     defer holder.deinit();
 
     return switch (holder) {
-        .ollama => true,
-        .claude_cli, .codex_cli, .gemini_cli => true,
-        .openai_codex => |provider| provider.access_token != null,
-        .gemini => |provider| provider.auth != null,
-        .vertex => |provider| provider.auth != null and provider.base != null,
         .compatible => !provider_probe.providerRequiresApiKey(provider_name, config.getProviderBaseUrl(provider_name)),
         else => false,
     };

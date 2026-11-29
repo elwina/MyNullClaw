@@ -603,8 +603,8 @@ test "parseEvents flushes pending event at end of buffer with no trailing newlin
 
 test "parseEvents emits [DONE] sentinel as plain data (no special handling here)" {
     // [DONE] is an OpenAI-specific terminator. parseEvents does NOT recognize
-    // it; the recognition lives in providers/sse.zig and providers/openai_codex.zig
-    // which inspect `event.data` after parsing. This test pins the contract that
+    // it; the recognition lives in providers/sse.zig
+    // which inspects `event.data` after parsing. This test pins the contract that
     // this layer is content-agnostic — any future caller that adds [DONE]
     // handling here would change the behavior other layers depend on.
     const allocator = std.testing.allocator;

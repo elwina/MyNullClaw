@@ -252,17 +252,14 @@ pub const RuntimeProviderBundle = struct {
             bundle.router_ptr = router_ptr;
         }
 
-        const allows_key_rotation = factory.classifyProvider(cfg.default_provider) != .openai_codex_provider;
         var rotating_key_count: usize = 0;
-        if (allows_key_rotation) {
-            for (cfg.reliability.api_keys) |raw_key| {
-                const trimmed = std.mem.trim(u8, raw_key, " \t\r\n");
-                if (trimmed.len == 0) continue;
-                if (bundle.primary_key) |primary_key| {
-                    if (std.mem.eql(u8, primary_key, trimmed)) continue;
-                }
-                rotating_key_count += 1;
+        for (cfg.reliability.api_keys) |raw_key| {
+            const trimmed = std.mem.trim(u8, raw_key, " \t\r\n");
+            if (trimmed.len == 0) continue;
+            if (bundle.primary_key) |primary_key| {
+                if (std.mem.eql(u8, primary_key, trimmed)) continue;
             }
+            rotating_key_count += 1;
         }
 
         const extra_count = cfg.reliability.fallback_providers.len + rotating_key_count;
@@ -302,29 +299,27 @@ pub const RuntimeProviderBundle = struct {
                 extra_i += 1;
             }
 
-            if (allows_key_rotation) {
-                for (cfg.reliability.api_keys) |raw_key| {
-                    const trimmed = std.mem.trim(u8, raw_key, " \t\r\n");
-                    if (trimmed.len == 0) continue;
-                    if (bundle.primary_key) |primary_key| {
-                        if (std.mem.eql(u8, primary_key, trimmed)) continue;
-                    }
-
-                    const key_copy = try allocator.dupe(u8, trimmed);
-                    bundle.extra_keys.?[extra_i] = key_copy;
-                    bundle.extra_holders.?[extra_i] = @import("root.zig").holderFromConfig(
-                        allocator,
-                        cfg,
-                        cfg.default_provider,
-                        key_copy,
-                    );
-                    bundle.extra_holders_initialized = extra_i + 1;
-                    bundle.reliable_entries.?[extra_i] = .{
-                        .name = cfg.default_provider,
-                        .provider = bundle.extra_holders.?[extra_i].provider(),
-                    };
-                    extra_i += 1;
+            for (cfg.reliability.api_keys) |raw_key| {
+                const trimmed = std.mem.trim(u8, raw_key, " \t\r\n");
+                if (trimmed.len == 0) continue;
+                if (bundle.primary_key) |primary_key| {
+                    if (std.mem.eql(u8, primary_key, trimmed)) continue;
                 }
+
+                const key_copy = try allocator.dupe(u8, trimmed);
+                bundle.extra_keys.?[extra_i] = key_copy;
+                bundle.extra_holders.?[extra_i] = @import("root.zig").holderFromConfig(
+                    allocator,
+                    cfg,
+                    cfg.default_provider,
+                    key_copy,
+                );
+                bundle.extra_holders_initialized = extra_i + 1;
+                bundle.reliable_entries.?[extra_i] = .{
+                    .name = cfg.default_provider,
+                    .provider = bundle.extra_holders.?[extra_i].provider(),
+                };
+                extra_i += 1;
             }
 
             std.debug.assert(extra_i == extra_count);

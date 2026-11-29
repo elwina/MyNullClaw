@@ -27,7 +27,6 @@ const bus_mod = @import("../bus.zig");
 const history_mod = @import("../repl_history.zig");
 const inbound_debounce = @import("../inbound_debounce.zig");
 const security = @import("../security/policy.zig");
-const codex_support = @import("../codex_support.zig");
 const onboard = @import("../onboard.zig");
 const streaming = @import("../streaming.zig");
 const verbose = @import("../verbose.zig");
@@ -192,26 +191,6 @@ fn makeCliStreamSinkPassthrough(raw_sink: streaming.Sink, filter: *streaming.Thi
 fn cliStreamCallback(ctx_ptr: *anyopaque, chunk: providers.StreamChunk) void {
     const stream_ctx: *CliStreamCtx = @ptrCast(@alignCast(ctx_ptr));
     streaming.forwardProviderChunk(stream_ctx.sink, chunk);
-}
-
-fn hasOpenAiCodexCredential(allocator: std.mem.Allocator) bool {
-    return codex_support.hasOpenAiCodexCredential(allocator);
-}
-
-fn shouldPrintOpenAiCodexHint(default_provider: []const u8, has_codex_credential: bool) bool {
-    return has_codex_credential and !std.mem.eql(u8, default_provider, "openai-codex");
-}
-
-fn maybePrintAllProvidersFailedHint(
-    allocator: std.mem.Allocator,
-    w: *std.Io.Writer,
-    default_provider: []const u8,
-) !void {
-    if (!shouldPrintOpenAiCodexHint(default_provider, hasOpenAiCodexCredential(allocator))) return;
-    try w.print(
-        "Hint: openai-codex is authenticated, but current provider is {s}. Set \"agents.defaults.model.primary\": \"openai-codex/{s}\" or run with --provider openai-codex --model {s}.\n",
-        .{ default_provider, codex_support.DEFAULT_CODEX_MODEL, codex_support.DEFAULT_CODEX_MODEL },
-    );
 }
 
 fn providerFailureLooksQuotaConstrained(detail: []const u8) bool {
@@ -683,7 +662,6 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
             if (err == error.AllProvidersFailed) {
                 try maybePrintLastProviderApiError(allocator, w);
                 try maybePrintRateLimitHint(allocator, w, cfg.default_provider);
-                try maybePrintAllProvidersFailedHint(allocator, w, cfg.default_provider);
                 try w.flush();
             }
             return err;
@@ -875,7 +853,6 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
                 try w.print("Error: {}\n", .{err});
                 try maybePrintLastProviderApiError(allocator, w);
                 try maybePrintRateLimitHint(allocator, w, cfg.default_provider);
-                try maybePrintAllProvidersFailedHint(allocator, w, cfg.default_provider);
             } else {
                 try w.print("Error: {}\n", .{err});
             }
@@ -1348,18 +1325,6 @@ test "parseAgentArgs returns missing value for origin attribution" {
             else => unreachable,
         }
     }
-}
-
-test "shouldPrintOpenAiCodexHint true when codex auth exists and provider differs" {
-    try std.testing.expect(shouldPrintOpenAiCodexHint("openai", true));
-}
-
-test "shouldPrintOpenAiCodexHint false when provider is openai-codex" {
-    try std.testing.expect(!shouldPrintOpenAiCodexHint("openai-codex", true));
-}
-
-test "shouldPrintOpenAiCodexHint false when codex auth is missing" {
-    try std.testing.expect(!shouldPrintOpenAiCodexHint("openai", false));
 }
 
 test "providerFailureLooksQuotaConstrained detects rate and quota detail" {

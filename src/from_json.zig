@@ -926,22 +926,22 @@ test "applyLegacyProviderAnswers preserves existing providers when updating flat
                 .api_key = "sk-or-existing",
             },
             .{
-                .name = "google-vertex",
-                .api_key = "vertex-old",
-                .base_url = "https://vertex.example/v1",
+                .name = "mimo",
+                .api_key = "xiaomi-old",
+                .base_url = "https://mimo.example/v1",
             },
         },
     };
 
     try applyLegacyProviderAnswers(&cfg, .{
-        .provider = "vertex",
-        .api_key = "vertex-new",
+        .provider = "xiaomi",
+        .api_key = "xiaomi-new",
     });
 
-    try std.testing.expectEqualStrings("vertex", cfg.default_provider);
-    try std.testing.expectEqualStrings(onboard.defaultModelForProvider("vertex"), cfg.default_model.?);
+    try std.testing.expectEqualStrings("xiaomi", cfg.default_provider);
+    try std.testing.expectEqualStrings(onboard.defaultModelForProvider("xiaomi"), cfg.default_model.?);
     try std.testing.expectEqual(@as(usize, 2), cfg.providers.len);
     try std.testing.expectEqualStrings("sk-or-existing", cfg.getProviderKey("openrouter").?);
-    try std.testing.expectEqualStrings("vertex-new", cfg.getProviderKey("google-vertex").?);
-    try std.testing.expectEqualStrings("https://vertex.example/v1", cfg.getProviderBaseUrl("vertex").?);
+    try std.testing.expectEqualStrings("xiaomi-new", cfg.getProviderKey("mimo").?);
+    try std.testing.expectEqualStrings("https://mimo.example/v1", cfg.getProviderBaseUrl("xiaomi").?);
 }

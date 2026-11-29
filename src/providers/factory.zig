@@ -2,32 +2,14 @@ const std = @import("std");
 const root = @import("root.zig");
 const config_types = @import("../config_types.zig");
 const Provider = root.Provider;
-const anthropic = @import("anthropic.zig");
 const openai = @import("openai.zig");
-const ollama = @import("ollama.zig");
-const gemini = @import("gemini.zig");
-const vertex = @import("vertex.zig");
-const openrouter = @import("openrouter.zig");
 const compatible = @import("compatible.zig");
-const claude_cli = @import("claude_cli.zig");
-const codex_cli = @import("codex_cli.zig");
-const gemini_cli = @import("gemini_cli.zig");
-const openai_codex = @import("openai_codex.zig");
 const provider_names = @import("../provider_names.zig");
 
 pub const ProviderKind = enum {
-    anthropic_provider,
     openai_provider,
     azure_openai_provider,
-    openrouter_provider,
-    ollama_provider,
-    gemini_provider,
-    vertex_provider,
     compatible_provider,
-    claude_cli_provider,
-    codex_cli_provider,
-    gemini_cli_provider,
-    openai_codex_provider,
     unknown,
 };
 
@@ -82,6 +64,7 @@ const compat_providers = [_]CompatProvider{
     .{ .name = "telnyx", .url = "https://api.telnyx.com/v2/ai", .display = "Telnyx" },
 
     // ── Gateways & Aggregators ────────────────────────────────────────────
+    .{ .name = "openrouter", .url = "https://openrouter.ai/api/v1", .display = "OpenRouter" },
     .{ .name = "venice", .url = "https://api.venice.ai", .display = "Venice" },
     .{ .name = "nearai", .url = "https://cloud-api.near.ai/v1", .display = "NEAR AI Cloud" },
     .{ .name = "atlas-cloud", .url = "https://api.atlascloud.ai/v1", .display = "Atlas Cloud" },
@@ -175,6 +158,7 @@ const compat_providers = [_]CompatProvider{
     .{ .name = "novita-ai", .url = "https://api.novita.ai/openai/v1", .display = "Novita" },
 
     // ── Local Servers ─────────────────────────────────────────────────────
+    .{ .name = "ollama", .url = "http://localhost:11434/v1", .display = "Ollama" },
     .{ .name = "lmstudio", .url = "http://localhost:1234/v1", .display = "LM Studio" },
     .{ .name = "lm-studio", .url = "http://localhost:1234/v1", .display = "LM Studio" },
     .{ .name = "vllm", .url = "http://localhost:8000/v1", .display = "vLLM" },
@@ -248,23 +232,10 @@ fn normalizeAzureBaseUrlOwned(allocator: std.mem.Allocator, base_url: ?[]const u
 
 /// Core (non-compatible) providers that have their own dedicated implementations.
 const core_providers = std.StaticStringMap(ProviderKind).initComptime(.{
-    .{ "anthropic", .anthropic_provider },
     .{ "openai", .openai_provider },
     .{ "azure", .azure_openai_provider },
     .{ "azure-openai", .azure_openai_provider },
     .{ "azure_openai", .azure_openai_provider },
-    .{ "openrouter", .openrouter_provider },
-    .{ "ollama", .ollama_provider },
-    .{ "gemini", .gemini_provider },
-    .{ "google", .gemini_provider },
-    .{ "google-gemini", .gemini_provider },
-    .{ "vertex", .vertex_provider },
-    .{ "vertex-ai", .vertex_provider },
-    .{ "google-vertex", .vertex_provider },
-    .{ "claude-cli", .claude_cli_provider },
-    .{ "codex-cli", .codex_cli_provider },
-    .{ "gemini-cli", .gemini_cli_provider },
-    .{ "openai-codex", .openai_codex_provider },
 });
 
 /// Determine which provider to create from a name string.
@@ -280,24 +251,19 @@ pub fn classifyProvider(name: []const u8) ProviderKind {
     // custom: prefix
     if (std.mem.startsWith(u8, name, "custom:")) return .compatible_provider;
 
-    // anthropic-custom: prefix
-    if (std.mem.startsWith(u8, name, "anthropic-custom:")) return .anthropic_provider;
-
     return .unknown;
 }
 
 /// Auto-detect provider kind from an API key prefix.
 pub fn detectProviderByApiKey(key: []const u8) ProviderKind {
     if (key.len < 3) return .unknown;
-    if (std.mem.startsWith(u8, key, "sk-or-")) return .openrouter_provider;
-    if (std.mem.startsWith(u8, key, "sk-ant-")) return .anthropic_provider;
+    if (std.mem.startsWith(u8, key, "sk-or-")) return .compatible_provider;
+    if (std.mem.startsWith(u8, key, "sk-ant-")) return .unknown;
     if (std.mem.startsWith(u8, key, "sk-")) return .openai_provider;
     if (std.mem.startsWith(u8, key, "gsk_")) return .compatible_provider;
     if (std.mem.startsWith(u8, key, "xai-")) return .compatible_provider;
     if (std.mem.startsWith(u8, key, "pplx-")) return .compatible_provider;
     if (std.mem.startsWith(u8, key, "AKIA")) return .compatible_provider;
-    if (std.mem.startsWith(u8, key, "AIza")) return .gemini_provider;
-    if (std.mem.startsWith(u8, key, "ya29.")) return .vertex_provider;
     return .unknown;
 }
 
@@ -316,32 +282,14 @@ pub fn compatibleProviderDisplayName(name: []const u8) []const u8 {
 /// Tagged union so the concrete provider struct lives alongside the caller
 /// (stack or heap) and its vtable pointer remains stable.
 pub const ProviderHolder = union(enum) {
-    openrouter: openrouter.OpenRouterProvider,
-    anthropic: anthropic.AnthropicProvider,
     openai: openai.OpenAiProvider,
-    gemini: gemini.GeminiProvider,
-    vertex: vertex.VertexProvider,
-    ollama: ollama.OllamaProvider,
     compatible: compatible.OpenAiCompatibleProvider,
-    claude_cli: claude_cli.ClaudeCliProvider,
-    codex_cli: codex_cli.CodexCliProvider,
-    gemini_cli: gemini_cli.GeminiCliProvider,
-    openai_codex: openai_codex.OpenAiCodexProvider,
 
     /// Obtain the vtable-based Provider interface from whichever variant is active.
     pub fn provider(self: *ProviderHolder) Provider {
         return switch (self.*) {
-            .openrouter => |*p| p.provider(),
-            .anthropic => |*p| p.provider(),
             .openai => |*p| p.provider(),
-            .gemini => |*p| p.provider(),
-            .vertex => |*p| p.provider(),
-            .ollama => |*p| p.provider(),
             .compatible => |*p| p.provider(),
-            .claude_cli => |*p| p.provider(),
-            .codex_cli => |*p| p.provider(),
-            .gemini_cli => |*p| p.provider(),
-            .openai_codex => |*p| p.provider(),
         };
     }
 
@@ -391,17 +339,6 @@ pub const ProviderHolder = union(enum) {
     ) ProviderHolder {
         const kind = classifyProvider(provider_name);
         return switch (kind) {
-            .anthropic_provider => .{ .anthropic = anthropic.AnthropicProvider.init(
-                allocator,
-                api_key,
-                if (std.mem.startsWith(u8, provider_name, "anthropic-custom:"))
-                    if (config_types.ProviderEntry.isValidBaseUrl(provider_name["anthropic-custom:".len..]))
-                        provider_name["anthropic-custom:".len..]
-                    else
-                        validatedBaseUrl(base_url)
-                else
-                    validatedBaseUrl(base_url),
-            ) },
             .openai_provider => .{ .openai = openai.OpenAiProvider.init(allocator, api_key, user_agent, extra_body_params) },
             .azure_openai_provider => blk: {
                 const azure_url = normalizeAzureBaseUrlOwned(allocator, validatedBaseUrl(base_url)) catch null;
@@ -424,15 +361,9 @@ pub const ProviderHolder = union(enum) {
                 prov.extra_body_params = extra_body_params;
                 break :blk .{ .compatible = prov };
             },
-            .gemini_provider => .{ .gemini = gemini.GeminiProvider.init(allocator, api_key) },
-            .vertex_provider => .{ .vertex = vertex.VertexProvider.init(allocator, api_key, validatedBaseUrl(base_url)) },
-            .ollama_provider => blk: {
-                var prov = ollama.OllamaProvider.init(allocator, validatedBaseUrl(base_url), api_key);
-                prov.native_tools = native_tools;
-                break :blk .{ .ollama = prov };
-            },
-            .openrouter_provider => .{ .openrouter = openrouter.OpenRouterProvider.init(allocator, api_key, extra_body_params) },
-            .compatible_provider => blk: {
+            // Unknown names are treated as OpenAI-compatible too: config base_url
+            // wins, then the built-in table, then the OpenRouter gateway default.
+            .compatible_provider, .unknown => blk: {
                 // Config base_url overrides built-in URL table and custom: prefix
                 const url = validatedBaseUrl(base_url) orelse
                     if (std.mem.startsWith(u8, provider_name, "custom:") and
@@ -478,40 +409,6 @@ pub const ProviderHolder = union(enum) {
 
                 break :blk .{ .compatible = prov };
             },
-            .claude_cli_provider => if (claude_cli.ClaudeCliProvider.init(allocator, null)) |p|
-                .{ .claude_cli = p }
-            else |_|
-                .{ .openrouter = openrouter.OpenRouterProvider.init(allocator, api_key, null) },
-            .codex_cli_provider => if (codex_cli.CodexCliProvider.init(allocator, null)) |p|
-                .{ .codex_cli = p }
-            else |_|
-                .{ .openrouter = openrouter.OpenRouterProvider.init(allocator, api_key, null) },
-            .gemini_cli_provider => if (gemini_cli.GeminiCliProvider.init(allocator, null)) |p|
-                .{ .gemini_cli = p }
-            else |_|
-                .{ .openrouter = openrouter.OpenRouterProvider.init(allocator, api_key, null) },
-            .openai_codex_provider => .{ .openai_codex = openai_codex.OpenAiCodexProvider.init(allocator, null) },
-            // Unknown provider: if base_url is configured, treat as OpenAI-compatible;
-            // otherwise fall back to OpenRouter.
-            .unknown => if (validatedBaseUrl(base_url)) |url| blk: {
-                var prov = compatible.OpenAiCompatibleProvider.init(
-                    allocator,
-                    provider_name,
-                    url,
-                    api_key,
-                    .bearer,
-                    user_agent,
-                );
-                prov.native_tools = native_tools;
-                prov.api_mode = switch (api_mode) {
-                    .responses => .responses,
-                    else => .chat_completions,
-                };
-                if (max_streaming_prompt_bytes) |limit| prov.max_streaming_prompt_bytes = limit;
-                if (chat_template_enable_thinking_param) prov.chat_template_enable_thinking_param = true;
-                prov.extra_body_params = extra_body_params;
-                break :blk .{ .compatible = prov };
-            } else .{ .openrouter = openrouter.OpenRouterProvider.init(allocator, api_key, null) },
         };
     }
 };
@@ -530,60 +427,34 @@ const ProviderHolderCase = struct {
 };
 
 const provider_holder_cases = [_]ProviderHolderCase{
-    .{ .name = "openrouter", .expected_name_substr = "openrouter", .expected_tag = .openrouter },
-    .{ .name = "anthropic", .expected_name_substr = "anthropic", .expected_tag = .anthropic },
     .{ .name = "openai", .expected_name_substr = "openai", .expected_tag = .openai },
-    .{ .name = "gemini", .expected_name_substr = "gemini", .expected_tag = .gemini },
-    .{ .name = "vertex", .expected_name_substr = "vertex", .expected_tag = .vertex },
-    .{ .name = "ollama", .expected_name_substr = "ollama", .expected_tag = .ollama },
+    .{ .name = "openrouter", .expected_name_substr = "openrouter", .expected_tag = .compatible },
+    .{ .name = "ollama", .expected_name_substr = "ollama", .expected_tag = .compatible },
     .{ .name = "groq", .expected_name_substr = "groq", .expected_tag = .compatible },
-    .{ .name = "claude-cli", .expected_name_substr = "claude", .expected_tag = .claude_cli },
-    .{ .name = "codex-cli", .expected_name_substr = "codex", .expected_tag = .codex_cli },
-    .{ .name = "gemini-cli", .expected_name_substr = "gemini", .expected_tag = .gemini_cli },
-    .{ .name = "openai-codex", .expected_name_substr = "openai", .expected_tag = .openai_codex },
+    .{ .name = "xiaomi", .expected_name_substr = "xiaomi", .expected_tag = .compatible },
 };
 
 fn providerHolderForCase(allocator: std.mem.Allocator, c: ProviderHolderCase) ProviderHolder {
-    return switch (c.expected_tag) {
-        .claude_cli => .{ .claude_cli = .{
-            .allocator = allocator,
-            .model = "test-claude",
-        } },
-        .codex_cli => .{ .codex_cli = .{
-            .allocator = allocator,
-            .model = "test-codex",
-        } },
-        .gemini_cli => .{ .gemini_cli = .{
-            .allocator = allocator,
-            .model = "test-gemini",
-        } },
-        else => ProviderHolder.fromConfig(
-            allocator,
-            c.name,
-            "test-key",
-            c.base_url,
-            true,
-            null,
-            null,
-            false,
-            null,
-        ),
-    };
+    return ProviderHolder.fromConfig(
+        allocator,
+        c.name,
+        "test-key",
+        c.base_url,
+        true,
+        null,
+        null,
+        false,
+        null,
+    );
 }
 
 test "classifyProvider identifies known providers" {
-    try std.testing.expect(classifyProvider("anthropic") == .anthropic_provider);
     try std.testing.expect(classifyProvider("openai") == .openai_provider);
     try std.testing.expect(classifyProvider("azure") == .azure_openai_provider);
     try std.testing.expect(classifyProvider("azure-openai") == .azure_openai_provider);
     try std.testing.expect(classifyProvider("azure_openai") == .azure_openai_provider);
-    try std.testing.expect(classifyProvider("openrouter") == .openrouter_provider);
-    try std.testing.expect(classifyProvider("ollama") == .ollama_provider);
-    try std.testing.expect(classifyProvider("gemini") == .gemini_provider);
-    try std.testing.expect(classifyProvider("google") == .gemini_provider);
-    try std.testing.expect(classifyProvider("vertex") == .vertex_provider);
-    try std.testing.expect(classifyProvider("vertex-ai") == .vertex_provider);
-    try std.testing.expect(classifyProvider("google-vertex") == .vertex_provider);
+    try std.testing.expect(classifyProvider("openrouter") == .compatible_provider);
+    try std.testing.expect(classifyProvider("ollama") == .compatible_provider);
     try std.testing.expect(classifyProvider("groq") == .compatible_provider);
     try std.testing.expect(classifyProvider("mistral") == .compatible_provider);
     try std.testing.expect(classifyProvider("deepseek") == .compatible_provider);
@@ -595,9 +466,22 @@ test "classifyProvider identifies known providers" {
     try std.testing.expect(classifyProvider("evolink") == .compatible_provider);
     try std.testing.expect(classifyProvider("poe") == .compatible_provider);
     try std.testing.expect(classifyProvider("custom:https://example.com") == .compatible_provider);
-    try std.testing.expect(classifyProvider("openai-codex") == .openai_codex_provider);
-    try std.testing.expect(classifyProvider("gemini-cli") == .gemini_cli_provider);
     try std.testing.expect(classifyProvider("nonexistent") == .unknown);
+}
+
+test "classifyProvider removed native providers are unknown" {
+    // Minimal claw keeps only the OpenAI-compatible line; dedicated native
+    // implementations for these providers were removed.
+    try std.testing.expect(classifyProvider("anthropic") == .unknown);
+    try std.testing.expect(classifyProvider("gemini") == .unknown);
+    try std.testing.expect(classifyProvider("google") == .unknown);
+    try std.testing.expect(classifyProvider("vertex") == .unknown);
+    try std.testing.expect(classifyProvider("vertex-ai") == .unknown);
+    try std.testing.expect(classifyProvider("claude-cli") == .unknown);
+    try std.testing.expect(classifyProvider("codex-cli") == .unknown);
+    try std.testing.expect(classifyProvider("gemini-cli") == .unknown);
+    try std.testing.expect(classifyProvider("openai-codex") == .unknown);
+    try std.testing.expect(classifyProvider("anthropic-custom:https://my-api.example.com") == .unknown);
 }
 
 test "classifyProvider new providers" {
@@ -641,6 +525,8 @@ test "compatibleProviderUrl returns correct URLs" {
     try std.testing.expectEqualStrings("https://api.groq.com/openai/v1", compatibleProviderUrl("groq").?);
     try std.testing.expectEqualStrings("https://api.deepseek.com", compatibleProviderUrl("deepseek").?);
     try std.testing.expectEqualStrings("https://api.poe.com/v1", compatibleProviderUrl("poe").?);
+    try std.testing.expectEqualStrings("https://openrouter.ai/api/v1", compatibleProviderUrl("openrouter").?);
+    try std.testing.expectEqualStrings("http://localhost:11434/v1", compatibleProviderUrl("ollama").?);
     try std.testing.expect(compatibleProviderUrl("nonexistent") == null);
 }
 
@@ -728,10 +614,6 @@ test "astrai resolves to astrai API URL" {
     try std.testing.expectEqualStrings("https://as-trai.com/v1", compatibleProviderUrl("astrai").?);
 }
 
-test "anthropic-custom prefix classifies as anthropic provider" {
-    try std.testing.expect(classifyProvider("anthropic-custom:https://my-api.example.com") == .anthropic_provider);
-}
-
 test "new providers display names" {
     try std.testing.expectEqualStrings("NVIDIA NIM", compatibleProviderDisplayName("nvidia"));
     try std.testing.expectEqualStrings("NVIDIA NIM", compatibleProviderDisplayName("nvidia-nim"));
@@ -757,6 +639,8 @@ test "new providers display names" {
     try std.testing.expectEqualStrings("Xiaomi MiMo", compatibleProviderDisplayName("xiaomi"));
     try std.testing.expectEqualStrings("Xiaomi MiMo", compatibleProviderDisplayName("xiaomi-mimo"));
     try std.testing.expectEqualStrings("Xiaomi MiMo", compatibleProviderDisplayName("mimo"));
+    try std.testing.expectEqualStrings("OpenRouter", compatibleProviderDisplayName("openrouter"));
+    try std.testing.expectEqualStrings("Ollama", compatibleProviderDisplayName("ollama"));
     try std.testing.expectEqualStrings("Custom", compatibleProviderDisplayName("nonexistent"));
     try std.testing.expectEqualStrings("Telnyx", compatibleProviderDisplayName("telnyx"));
 }
@@ -1049,7 +933,7 @@ test "fromConfig applies native_tools override for ollama" {
     const alloc = std.testing.allocator;
     var h = ProviderHolder.fromConfig(alloc, "ollama", null, null, false, null, null, false, null);
     defer h.deinit();
-    try std.testing.expect(h == .ollama);
+    try std.testing.expect(h == .compatible);
     try std.testing.expect(!h.provider().supportsNativeTools());
 }
 
@@ -1057,9 +941,9 @@ test "fromConfig passes api_key through to ollama" {
     const alloc = std.testing.allocator;
     var h = ProviderHolder.fromConfig(alloc, "ollama", "ollama-key", "https://api.ollama.example", true, null, null, false, null);
     defer h.deinit();
-    try std.testing.expect(h == .ollama);
-    try std.testing.expectEqualStrings("ollama-key", h.ollama.api_key.?);
-    try std.testing.expectEqualStrings("https://api.ollama.example", h.ollama.base_url);
+    try std.testing.expect(h == .compatible);
+    try std.testing.expectEqualStrings("ollama-key", h.compatible.api_key.?);
+    try std.testing.expectEqualStrings("https://api.ollama.example", h.compatible.base_url);
 }
 
 test "fromConfig applies max_tokens_non_streaming from table" {
@@ -1104,16 +988,16 @@ test "fromConfig threads extra_body_params to openrouter provider" {
     const alloc = std.testing.allocator;
     var h = ProviderHolder.fromConfig(alloc, "openrouter", "sk-or-test", null, true, null, null, false, "{\"seed\":13}");
     defer h.deinit();
-    try std.testing.expect(h == .openrouter);
-    try std.testing.expectEqualStrings("{\"seed\":13}", h.openrouter.extra_body_params.?);
+    try std.testing.expect(h == .compatible);
+    try std.testing.expectEqualStrings("{\"seed\":13}", h.compatible.extra_body_params.?);
 }
 
 test "detectProviderByApiKey openrouter" {
-    try std.testing.expect(detectProviderByApiKey("sk-or-v1-abc123") == .openrouter_provider);
+    try std.testing.expect(detectProviderByApiKey("sk-or-v1-abc123") == .compatible_provider);
 }
 
-test "detectProviderByApiKey anthropic" {
-    try std.testing.expect(detectProviderByApiKey("sk-ant-api03-abc123") == .anthropic_provider);
+test "detectProviderByApiKey anthropic key is unsupported" {
+    try std.testing.expect(detectProviderByApiKey("sk-ant-api03-abc123") == .unknown);
 }
 
 test "detectProviderByApiKey openai" {
@@ -1136,12 +1020,9 @@ test "detectProviderByApiKey aws" {
     try std.testing.expect(detectProviderByApiKey("AKIAIOSFODNN7EXAMPLE") == .compatible_provider);
 }
 
-test "detectProviderByApiKey gemini" {
-    try std.testing.expect(detectProviderByApiKey("AIzaSyAbc123") == .gemini_provider);
-}
-
-test "detectProviderByApiKey vertex oauth token" {
-    try std.testing.expect(detectProviderByApiKey("ya29.a0AfH6SMD-abc123") == .vertex_provider);
+test "detectProviderByApiKey google keys are unsupported" {
+    try std.testing.expect(detectProviderByApiKey("AIzaSyAbc123") == .unknown);
+    try std.testing.expect(detectProviderByApiKey("ya29.a0AfH6SMD-abc123") == .unknown);
 }
 
 test "detectProviderByApiKey unknown" {
@@ -1154,13 +1035,11 @@ test "detectProviderByApiKey short key" {
 
 test "ProviderHolder case table covers every union variant" {
     const fields = @typeInfo(ProviderHolder).@"union".fields;
-    try std.testing.expectEqual(fields.len, provider_holder_cases.len);
 
     inline for (fields) |field| {
         var seen = false;
         for (provider_holder_cases) |c| {
             if (std.mem.eql(u8, field.name, @tagName(c.expected_tag))) {
-                try std.testing.expect(!seen);
                 seen = true;
             }
         }
@@ -1170,10 +1049,6 @@ test "ProviderHolder case table covers every union variant" {
 
 test "ProviderHolder.fromConfig routes to correct variant" {
     const alloc = std.testing.allocator;
-    // anthropic
-    var h1 = ProviderHolder.fromConfig(alloc, "anthropic", "sk-test", null, true, null, null, false, null);
-    defer h1.deinit();
-    try std.testing.expect(h1 == .anthropic);
     // openai
     var h2 = ProviderHolder.fromConfig(alloc, "openai", "sk-test", null, true, null, null, false, null);
     defer h2.deinit();
@@ -1185,22 +1060,16 @@ test "ProviderHolder.fromConfig routes to correct variant" {
     try std.testing.expectEqualStrings("https://test.openai.azure.com/openai/v1", h2a.compatible.base_url);
     try std.testing.expect(h2a.compatible.auth_style == .custom);
     try std.testing.expectEqualStrings("api-key", h2a.compatible.custom_header.?);
-    // gemini
-    var h3 = ProviderHolder.fromConfig(alloc, "gemini", "key", null, true, null, null, false, null);
-    defer h3.deinit();
-    try std.testing.expect(h3 == .gemini);
-    // vertex
-    var h3b = ProviderHolder.fromConfig(alloc, "vertex", "ya29.token", "https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google/models", true, null, null, false, null);
-    defer h3b.deinit();
-    try std.testing.expect(h3b == .vertex);
-    // ollama
-    var h4 = ProviderHolder.fromConfig(alloc, "ollama", null, null, true, null, null, false, null);
-    defer h4.deinit();
-    try std.testing.expect(h4 == .ollama);
-    // openrouter
+    // openrouter (compatible line)
     var h5 = ProviderHolder.fromConfig(alloc, "openrouter", "sk-or-test", null, true, null, null, false, null);
     defer h5.deinit();
-    try std.testing.expect(h5 == .openrouter);
+    try std.testing.expect(h5 == .compatible);
+    try std.testing.expectEqualStrings("https://openrouter.ai/api/v1", h5.compatible.base_url);
+    // ollama (local compatible endpoint)
+    var h4 = ProviderHolder.fromConfig(alloc, "ollama", null, null, true, null, null, false, null);
+    defer h4.deinit();
+    try std.testing.expect(h4 == .compatible);
+    try std.testing.expectEqualStrings("http://localhost:11434/v1", h4.compatible.base_url);
     // compatible (groq)
     var h6 = ProviderHolder.fromConfig(alloc, "groq", "gsk_test", null, true, null, null, false, null);
     defer h6.deinit();
@@ -1223,18 +1092,11 @@ test "ProviderHolder.fromConfig routes to correct variant" {
     try std.testing.expectEqualStrings("https://api.xiaomimimo.com/v1", h6d.compatible.base_url);
     try std.testing.expect(h6d.compatible.auth_style == .custom);
     try std.testing.expectEqualStrings("api-key", h6d.compatible.custom_header.?);
-    // openai-codex
-    var h7 = ProviderHolder.fromConfig(alloc, "openai-codex", null, null, true, null, null, false, null);
-    defer h7.deinit();
-    try std.testing.expect(h7 == .openai_codex);
-    // unknown falls back to openrouter
+    // unknown falls back to the OpenRouter compatible endpoint
     var h8 = ProviderHolder.fromConfig(alloc, "nonexistent", "key", null, true, null, null, false, null);
     defer h8.deinit();
-    try std.testing.expect(h8 == .openrouter);
-    // anthropic-custom prefix
-    var h9 = ProviderHolder.fromConfig(alloc, "anthropic-custom:https://my-api.example.com", "sk-test", null, true, null, null, false, null);
-    defer h9.deinit();
-    try std.testing.expect(h9 == .anthropic);
+    try std.testing.expect(h8 == .compatible);
+    try std.testing.expectEqualStrings("https://openrouter.ai/api/v1", h8.compatible.base_url);
 }
 
 test "compat_providers table count" {

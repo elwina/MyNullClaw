@@ -14,7 +14,6 @@ const builtin = @import("builtin");
 const build_options = @import("build_options");
 const config_paths = @import("config_paths.zig");
 const fs_compat = @import("fs_compat.zig");
-const codex_support = @import("codex_support.zig");
 const config_mod = @import("config.zig");
 const net_security = @import("net_security.zig");
 const Config = config_mod.Config;
@@ -25,7 +24,6 @@ const http_util = @import("http_util.zig");
 const json_util = @import("json_util.zig");
 const util = @import("util.zig");
 const bootstrap_mod = @import("bootstrap/root.zig");
-const gemini_cli_mod = @import("providers/gemini_cli.zig");
 const log = std.log.scoped(.onboard);
 
 // ── Constants ────────────────────────────────────────────────────
@@ -101,13 +99,10 @@ pub const ProviderInfo = struct {
 pub const known_providers = [_]ProviderInfo{
     // --- Tier 1: Major multi-provider gateways ---
     .{ .key = "openrouter", .label = "OpenRouter (multi-provider, recommended)", .default_model = "anthropic/claude-sonnet-4.6", .env_var = "OPENROUTER_API_KEY" },
-    .{ .key = "anthropic", .label = "Anthropic (Claude direct)", .default_model = "claude-opus-4-6", .env_var = "ANTHROPIC_API_KEY" },
     .{ .key = "openai", .label = "OpenAI (GPT direct)", .default_model = "gpt-5.2", .env_var = "OPENAI_API_KEY" },
     .{ .key = "azure", .label = "Azure OpenAI (GPT via Azure)", .default_model = "gpt-5.2-chat", .env_var = "AZURE_OPENAI_API_KEY" },
 
     // --- Tier 2: Major cloud providers (Feb 2026 models) ---
-    .{ .key = "gemini", .label = "Google Gemini", .default_model = "gemini-2.5-pro", .env_var = "GEMINI_API_KEY" },
-    .{ .key = "vertex", .label = "Google Vertex AI (Gemini)", .default_model = "gemini-2.5-pro", .env_var = "VERTEX_API_KEY" },
     .{ .key = "deepseek", .label = "DeepSeek", .default_model = "deepseek-chat", .env_var = "DEEPSEEK_API_KEY" },
     .{ .key = "groq", .label = "Groq (fast inference)", .default_model = "llama-3.3-70b-versatile", .env_var = "GROQ_API_KEY" },
 
@@ -151,14 +146,8 @@ pub const known_providers = [_]ProviderInfo{
     .{ .key = "poe", .label = "Poe", .default_model = "poe-model", .env_var = "POE_API_KEY" },
 
     // --- Tier 9: Local/self-hosted ---
-    .{ .key = "ollama", .label = "Ollama (local CLI)", .default_model = "llama4", .env_var = "API_KEY" },
+    .{ .key = "ollama", .label = "Ollama (local)", .default_model = "llama4", .env_var = "API_KEY" },
     .{ .key = "lm-studio", .label = "LM Studio (local GUI)", .default_model = "local-model", .env_var = "API_KEY" },
-
-    // --- Tier 10: CLI-based providers ---
-    .{ .key = "claude-cli", .label = "Claude CLI (claude code, local)", .default_model = "claude-opus-4-6", .env_var = "ANTHROPIC_API_KEY" },
-    .{ .key = "codex-cli", .label = "Codex CLI (local CLI)", .default_model = codex_support.DEFAULT_CODEX_MODEL, .env_var = "OPENAI_API_KEY" },
-    .{ .key = "openai-codex", .label = "OpenAI Codex (ChatGPT login)", .default_model = codex_support.DEFAULT_CODEX_MODEL, .env_var = "" },
-    .{ .key = "gemini-cli", .label = "Gemini CLI (Google Gemini, local)", .default_model = "gemini-2.0-flash", .env_var = "GEMINI_API_KEY" },
 };
 
 /// Canonicalize provider name (handle aliases).
@@ -190,11 +179,7 @@ fn providerRequiresApiKeyForSetup(provider: []const u8, base_url: ?[]const u8) b
     const canonical = canonicalProviderName(provider);
     if (std.mem.eql(u8, canonical, "ollama") or
         std.mem.eql(u8, canonical, "lm-studio") or
-        std.mem.eql(u8, canonical, "lmstudio") or
-        std.mem.eql(u8, canonical, "claude-cli") or
-        std.mem.eql(u8, canonical, "codex-cli") or
-        std.mem.eql(u8, canonical, "gemini-cli") or
-        std.mem.eql(u8, canonical, "openai-codex"))
+        std.mem.eql(u8, canonical, "lmstudio"))
     {
         return false;
     }
@@ -226,32 +211,6 @@ fn printProviderNextSteps(
         try out.writeAll("       Then type:         Hello!\n");
         try out.writeAll("    3. Gateway:           nullclaw gateway\n");
         try printOpenRouterFreeTierHint(out, canonical);
-        return;
-    }
-
-    if (std.mem.eql(u8, canonical, "openai-codex")) {
-        try out.writeAll("    1. Authenticate:  nullclaw auth login openai-codex\n");
-        try out.writeAll("       Alternative:   nullclaw auth login openai-codex --import-codex\n");
-        try out.writeAll("    2. Interactive chat:  nullclaw agent\n");
-        try out.writeAll("       Then type:         Hello!\n");
-        try out.writeAll("    3. Gateway:       nullclaw gateway\n");
-        return;
-    }
-
-    if (std.mem.eql(u8, canonical, "codex-cli")) {
-        try out.writeAll("    1. Authenticate:  codex login\n");
-        try out.writeAll("    2. Interactive chat:  nullclaw agent\n");
-        try out.writeAll("       Then type:         Hello!\n");
-        try out.writeAll("    3. Gateway:       nullclaw gateway\n");
-        return;
-    }
-
-    if (std.mem.eql(u8, canonical, "gemini-cli")) {
-        try out.writeAll("    1. Authenticate:  gemini\n");
-        try out.writeAll("       Then choose:   Login with Google\n");
-        try out.writeAll("    2. Interactive chat:  nullclaw agent\n");
-        try out.writeAll("       Then type:         Hello!\n");
-        try out.writeAll("    3. Gateway:       nullclaw gateway\n");
         return;
     }
 
@@ -338,34 +297,21 @@ pub const ModelsCacheEntry = struct {
     fetched_at: i64,
 };
 
-const gemini_cli_fallback = [_][]const u8{
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-};
-
 /// Hardcoded fallback models for each provider (used when API fetch fails).
 pub fn fallbackModelsForProvider(provider: []const u8) []const []const u8 {
     const canonical = canonicalProviderName(provider);
     if (std.mem.eql(u8, canonical, "openrouter")) return &openrouter_fallback;
     if (std.mem.eql(u8, canonical, "openai")) return &openai_fallback;
     if (std.mem.eql(u8, canonical, "groq")) return &groq_fallback;
-    if (std.mem.eql(u8, canonical, "anthropic")) return &anthropic_fallback;
-    if (std.mem.eql(u8, canonical, "gemini")) return &gemini_fallback;
-    if (std.mem.eql(u8, canonical, "vertex")) return &vertex_fallback;
     if (std.mem.eql(u8, canonical, "deepseek")) return &deepseek_fallback;
     if (std.mem.eql(u8, canonical, "novita")) return &novita_fallback;
     if (std.mem.eql(u8, canonical, "ollama")) return &ollama_fallback;
-    if (std.mem.eql(u8, canonical, "claude-cli")) return &claude_cli_fallback;
-    if (std.mem.eql(u8, canonical, "codex-cli")) return &codex_support.codex_model_fallbacks;
-    if (std.mem.eql(u8, canonical, "openai-codex")) return &codex_support.codex_model_fallbacks;
-    if (std.mem.eql(u8, canonical, "gemini-cli")) return &gemini_cli_fallback;
 
     // For providers without a curated fallback list, return a single-item fallback
     // based on the onboarding default model for that provider.
     if (providerDefaultFallback(canonical)) |models| return models;
 
-    return &anthropic_fallback;
+    return &openrouter_fallback;
 }
 
 const ProviderFallback = struct {
@@ -413,21 +359,6 @@ const groq_fallback = [_][]const u8{
     "mixtral-8x7b-32768",
     "gemma2-9b-it",
 };
-const anthropic_fallback = [_][]const u8{
-    "claude-opus-4-6",
-    "claude-sonnet-4-6",
-    "claude-haiku-4-5",
-};
-const gemini_fallback = [_][]const u8{
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-};
-const vertex_fallback = [_][]const u8{
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-};
 const deepseek_fallback = [_][]const u8{
     "deepseek-chat",
     "deepseek-reasoner",
@@ -444,10 +375,6 @@ const ollama_fallback = [_][]const u8{
     "phi3",
 };
 
-const claude_cli_fallback = [_][]const u8{
-    "claude-opus-4-6",
-};
-
 const MODELS_DEV_URL = "https://models.dev/api.json";
 const NEARAI_MODELS_URL = "https://cloud-api.near.ai/v1/models";
 const ATLAS_CLOUD_MODELS_URL = "https://api.atlascloud.ai/v1/models";
@@ -458,14 +385,9 @@ const ModelsDevProvider = struct {
 };
 
 const models_dev_providers = [_]ModelsDevProvider{
-    .{ .canonical = "anthropic", .key = "anthropic" },
-    .{ .canonical = "claude-cli", .key = "anthropic" },
     .{ .canonical = "openai", .key = "openai" },
     .{ .canonical = "groq", .key = "groq" },
     .{ .canonical = "deepseek", .key = "deepseek" },
-    .{ .canonical = "gemini", .key = "google" },
-    .{ .canonical = "gemini-cli", .key = "google" },
-    .{ .canonical = "vertex", .key = "google-vertex" },
     .{ .canonical = "z.ai", .key = "zai" },
     .{ .canonical = "glm", .key = "zhipuai" },
     .{ .canonical = "qwen", .key = "alibaba" },
@@ -514,9 +436,6 @@ fn dupeFallbackModels(allocator: std.mem.Allocator, provider: []const u8) ![][]c
 /// Free with: for (models) |m| allocator.free(m); allocator.free(models);
 pub fn fetchModels(allocator: std.mem.Allocator, provider: []const u8, api_key: ?[]const u8, base_url: ?[]const u8) ![][]const u8 {
     const canonical = canonicalProviderName(provider);
-    if (std.mem.eql(u8, canonical, "codex-cli") or std.mem.eql(u8, canonical, "openai-codex")) {
-        return codex_support.loadCodexModels(allocator);
-    }
 
     // Tests must stay deterministic and must not depend on a developer's
     // real ~/.nullclaw cache state.
@@ -548,17 +467,6 @@ pub fn fetchModels(allocator: std.mem.Allocator, provider: []const u8, api_key: 
 pub fn fetchModelsFromApi(allocator: std.mem.Allocator, provider: []const u8, api_key: ?[]const u8, base_url: ?[]const u8) ![][]const u8 {
     const canonical = canonicalProviderName(provider);
 
-    if (std.mem.eql(u8, canonical, "codex-cli") or std.mem.eql(u8, canonical, "openai-codex")) {
-        return codex_support.loadCodexModels(allocator);
-    }
-
-    // For the gemini CLI, prefer local discovery when available, then fall back
-    // to the shared models.dev/static pipeline used by other providers.
-    if (std.mem.eql(u8, canonical, "gemini-cli")) {
-        const dynamic = gemini_cli_mod.GeminiCliProvider.fetchModels(allocator);
-        if (dynamic.len > 0) return dynamic;
-    }
-
     if (fetchModelsFromNativeApi(allocator, canonical, api_key, base_url)) |maybe_models| {
         if (maybe_models) |models| return models;
     } else |err| {
@@ -577,13 +485,8 @@ pub fn fetchModelsFromApi(allocator: std.mem.Allocator, provider: []const u8, ap
 
     // Providers with no models-list API (or purely local catalogs) keep the
     // static fallback path for offline/test use.
-    if (std.mem.eql(u8, canonical, "anthropic") or
-        std.mem.eql(u8, canonical, "gemini") or
-        std.mem.eql(u8, canonical, "gemini-cli") or
-        std.mem.eql(u8, canonical, "vertex") or
-        std.mem.eql(u8, canonical, "deepseek") or
-        std.mem.eql(u8, canonical, "ollama") or
-        std.mem.eql(u8, canonical, "claude-cli"))
+    if (std.mem.eql(u8, canonical, "deepseek") or
+        std.mem.eql(u8, canonical, "ollama"))
     {
         return dupeFallbackModels(allocator, canonical);
     }
@@ -1761,15 +1664,7 @@ pub fn runWizard(allocator: std.mem.Allocator) !void {
         }
     } else {
         try out.writeAll("  Step 2/8: Authentication\n");
-        if (std.mem.eql(u8, cfg.default_provider, "openai-codex")) {
-            try out.writeAll("  -> Uses local OAuth tokens from auth.json in your nullclaw config directory or ~/.codex/auth.json\n\n");
-        } else if (std.mem.eql(u8, cfg.default_provider, "codex-cli")) {
-            try out.writeAll("  -> Uses your local Codex CLI login (`codex login`)\n\n");
-        } else if (std.mem.eql(u8, cfg.default_provider, "gemini-cli")) {
-            try out.writeAll("  -> Uses your local Gemini CLI login (`gemini` -> Login with Google)\n\n");
-        } else {
-            try out.writeAll("  -> No API key required for this local provider\n\n");
-        }
+        try out.writeAll("  -> No API key required for this local provider\n\n");
     }
 
     // ── Step 3: Model (with live fetching) ──
@@ -2895,7 +2790,6 @@ test "canonicalProviderName handles aliases" {
 }
 
 test "defaultModelForProvider returns known models" {
-    try std.testing.expectEqualStrings("claude-opus-4-6", defaultModelForProvider("anthropic"));
     try std.testing.expectEqualStrings("gpt-5.2", defaultModelForProvider("openai"));
     try std.testing.expectEqualStrings("gpt-5.2-chat", defaultModelForProvider("azure"));
     try std.testing.expectEqualStrings("deepseek-chat", defaultModelForProvider("deepseek"));
@@ -2907,8 +2801,6 @@ test "defaultModelForProvider returns known models" {
     try std.testing.expectEqualStrings("mimo-v2-pro", defaultModelForProvider("xiaomi"));
     try std.testing.expectEqualStrings("mimo-v2-pro", defaultModelForProvider("mimo"));
     try std.testing.expectEqualStrings("llama4", defaultModelForProvider("ollama"));
-    try std.testing.expectEqualStrings(codex_support.DEFAULT_CODEX_MODEL, defaultModelForProvider("codex-cli"));
-    try std.testing.expectEqualStrings(codex_support.DEFAULT_CODEX_MODEL, defaultModelForProvider("openai-codex"));
 }
 
 test "defaultModelForProvider falls back for unknown" {
@@ -2917,7 +2809,6 @@ test "defaultModelForProvider falls back for unknown" {
 
 test "providerEnvVar known providers" {
     try std.testing.expectEqualStrings("OPENROUTER_API_KEY", providerEnvVar("openrouter"));
-    try std.testing.expectEqualStrings("ANTHROPIC_API_KEY", providerEnvVar("anthropic"));
     try std.testing.expectEqualStrings("OPENAI_API_KEY", providerEnvVar("openai"));
     try std.testing.expectEqualStrings("AZURE_OPENAI_API_KEY", providerEnvVar("azure"));
     try std.testing.expectEqualStrings("NEARAI_API_KEY", providerEnvVar("nearai"));
@@ -2941,13 +2832,9 @@ test "providerEnvVar unknown falls back" {
     try std.testing.expectEqualStrings("API_KEY", providerEnvVar("some-new-provider"));
 }
 
-test "providerRequiresApiKeyForSetup marks local and OAuth providers as keyless" {
+test "providerRequiresApiKeyForSetup marks local providers as keyless" {
     try std.testing.expect(!providerRequiresApiKeyForSetup("ollama", null));
     try std.testing.expect(!providerRequiresApiKeyForSetup("lm-studio", null));
-    try std.testing.expect(!providerRequiresApiKeyForSetup("claude-cli", null));
-    try std.testing.expect(!providerRequiresApiKeyForSetup("gemini-cli", null));
-    try std.testing.expect(!providerRequiresApiKeyForSetup("codex-cli", null));
-    try std.testing.expect(!providerRequiresApiKeyForSetup("openai-codex", null));
     // Regression: local-network compatible endpoints should not require API keys.
     try std.testing.expect(!providerRequiresApiKeyForSetup("custom:http://127.0.0.1:8080/v1", "http://127.0.0.1:8080/v1"));
     try std.testing.expect(!providerRequiresApiKeyForSetup("custom:http://100.64.0.1:8080/v1", "http://100.64.0.1:8080/v1"));
@@ -3701,18 +3588,6 @@ test "resolveMemoryBackendForQuickSetup validates enabled, disabled and unknown 
     }
 }
 
-test "defaultModelForProvider gemini via alias" {
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("google"));
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("google-gemini"));
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("gemini"));
-}
-
-test "defaultModelForProvider vertex aliases" {
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("vertex"));
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("vertex-ai"));
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("google-vertex"));
-}
-
 test "defaultModelForProvider groq" {
     try std.testing.expectEqualStrings("llama-3.3-70b-versatile", defaultModelForProvider("groq"));
 }
@@ -3767,56 +3642,6 @@ test "printProviderNextSteps warns about OpenRouter free-tier defaults" {
     const rendered = aw.writer.buffer[0..aw.writer.end];
     try std.testing.expect(std.mem.indexOf(u8, rendered, "`:free` model") != null);
     try std.testing.expect(std.mem.indexOf(u8, rendered, "rate-limit errors") != null);
-}
-
-test "printProviderNextSteps keeps openai-codex auth flow and interactive chat" {
-    var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
-    defer aw.deinit();
-
-    try printProviderNextSteps(&aw.writer, "openai-codex", "", false, false);
-
-    const rendered = aw.writer.buffer[0..aw.writer.end];
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "nullclaw auth login openai-codex") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "--import-codex") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "nullclaw agent -m") == null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "Interactive chat:  nullclaw agent") != null);
-}
-
-test "printProviderNextSteps keeps codex-cli auth flow and interactive chat" {
-    var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
-    defer aw.deinit();
-
-    try printProviderNextSteps(&aw.writer, "codex-cli", "OPENAI_API_KEY", false, false);
-
-    const rendered = aw.writer.buffer[0..aw.writer.end];
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "codex login") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "nullclaw agent -m") == null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "Interactive chat:  nullclaw agent") != null);
-}
-
-test "printProviderNextSteps keeps gemini-cli auth flow and interactive chat" {
-    var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
-    defer aw.deinit();
-
-    try printProviderNextSteps(&aw.writer, "gemini-cli", "GEMINI_API_KEY", false, false);
-
-    const rendered = aw.writer.buffer[0..aw.writer.end];
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "Authenticate:  gemini") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "Login with Google") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "nullclaw agent -m") == null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "Interactive chat:  nullclaw agent") != null);
-}
-
-test "providerEnvVar gemini aliases" {
-    try std.testing.expectEqualStrings("GEMINI_API_KEY", providerEnvVar("gemini"));
-    try std.testing.expectEqualStrings("GEMINI_API_KEY", providerEnvVar("google"));
-    try std.testing.expectEqualStrings("GEMINI_API_KEY", providerEnvVar("google-gemini"));
-}
-
-test "providerEnvVar vertex aliases" {
-    try std.testing.expectEqualStrings("VERTEX_API_KEY", providerEnvVar("vertex"));
-    try std.testing.expectEqualStrings("VERTEX_API_KEY", providerEnvVar("vertex-ai"));
-    try std.testing.expectEqualStrings("VERTEX_API_KEY", providerEnvVar("google-vertex"));
 }
 
 test "providerEnvVar deepseek" {
@@ -3963,13 +3788,6 @@ test "buildModelsRefreshFetchOptions sets output budget for large provider catal
     try std.testing.expect(options.max_output_bytes > 400_000);
 }
 
-test "known_providers includes gemini-cli" {
-    for (known_providers) |provider| {
-        if (std.mem.eql(u8, provider.key, "gemini-cli")) return;
-    }
-    return error.TestUnexpectedResult;
-}
-
 test "findChannelOptionIndex supports number and key" {
     const options = [_]channel_catalog.ChannelMeta{
         .{ .id = .qq, .key = "qq", .label = "QQ", .configured_message = "QQ configured", .listener_mode = .gateway_loop },
@@ -4083,45 +3901,18 @@ test "fallbackModelsForProvider returns models for known providers" {
     const oai_models = fallbackModelsForProvider("openai");
     try std.testing.expect(oai_models.len >= 3);
 
-    const anth_models = fallbackModelsForProvider("anthropic");
-    try std.testing.expect(anth_models.len >= 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", anth_models[0]);
-
     const groq_models = fallbackModelsForProvider("groq");
     try std.testing.expect(groq_models.len >= 2);
 
-    const gemini_models = fallbackModelsForProvider("gemini");
-    try std.testing.expect(gemini_models.len >= 2);
-    const vertex_models = fallbackModelsForProvider("vertex");
-    try std.testing.expect(vertex_models.len >= 2);
-
-    const claude_cli_models = fallbackModelsForProvider("claude-cli");
-    try std.testing.expect(claude_cli_models.len >= 1);
-    try std.testing.expectEqualStrings("claude-opus-4-6", claude_cli_models[0]);
-
-    const codex_cli_models = fallbackModelsForProvider("codex-cli");
-    try std.testing.expect(codex_cli_models.len >= 1);
-    try std.testing.expectEqualStrings(codex_support.DEFAULT_CODEX_MODEL, codex_cli_models[0]);
-
-    const openai_codex_models = fallbackModelsForProvider("openai-codex");
-    try std.testing.expect(openai_codex_models.len >= 1);
-    try std.testing.expectEqualStrings(codex_support.DEFAULT_CODEX_MODEL, openai_codex_models[0]);
+    const deepseek_models = fallbackModelsForProvider("deepseek");
+    try std.testing.expect(deepseek_models.len >= 2);
+    try std.testing.expectEqualStrings("deepseek-chat", deepseek_models[0]);
 }
 
-test "fallbackModelsForProvider handles aliases" {
-    const models = fallbackModelsForProvider("google");
-    try std.testing.expect(models.len >= 2);
-    try std.testing.expectEqualStrings("gemini-2.5-pro", models[0]);
-
-    const vertex_models = fallbackModelsForProvider("vertex-ai");
-    try std.testing.expect(vertex_models.len >= 2);
-    try std.testing.expectEqualStrings("gemini-2.5-pro", vertex_models[0]);
-}
-
-test "fallbackModelsForProvider unknown returns anthropic fallback" {
+test "fallbackModelsForProvider unknown returns openrouter fallback" {
     const models = fallbackModelsForProvider("some-unknown-provider");
     try std.testing.expect(models.len >= 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", models[0]);
+    try std.testing.expectEqualStrings("anthropic/claude-sonnet-4.6", models[0]);
 }
 
 test "fallbackModelsForProvider uses provider defaults for uncataloged providers" {
@@ -4457,7 +4248,7 @@ test "modelsCacheProviderKey keeps public catalog separate from native listings"
 
     const anthropic_key = try modelsCacheProviderKey(std.testing.allocator, "anthropic", null, null);
     defer std.testing.allocator.free(anthropic_key);
-    try std.testing.expectEqualStrings("anthropic@models.dev", anthropic_key);
+    try std.testing.expectEqualStrings("anthropic", anthropic_key);
 
     const base_url_key = try modelsCacheProviderKey(std.testing.allocator, "my-gateway", null, "http://127.0.0.1:8080/v1");
     defer std.testing.allocator.free(base_url_key);
@@ -4554,33 +4345,32 @@ test "loadModelsWithCache falls back on fetch failure" {
     try std.testing.expectEqualStrings("gpt-5.2", models[0]);
 }
 
-test "loadModelsWithCache returns models for anthropic" {
+test "loadModelsWithCache returns models for deepseek" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
     const base = try @import("compat").fs.Dir.wrap(tmp.dir).realpathAlloc(std.testing.allocator, ".");
     defer std.testing.allocator.free(base);
 
-    const models = try loadModelsWithCache(std.testing.allocator, base, "anthropic", null, null);
-    // Anthropic returns hardcoded models (allocated copies)
+    const models = try loadModelsWithCache(std.testing.allocator, base, "deepseek", null, null);
+    // DeepSeek returns hardcoded models (allocated copies)
     defer {
         for (models) |m| std.testing.allocator.free(m);
         std.testing.allocator.free(models);
     }
-    try std.testing.expect(models.len == 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", models[0]);
+    try std.testing.expect(models.len == 2);
+    try std.testing.expectEqualStrings("deepseek-chat", models[0]);
 }
 
-test "fetchModelsFromApi returns hardcoded for anthropic" {
-    const models = try fetchModelsFromApi(std.testing.allocator, "anthropic", null, null);
+test "fetchModelsFromApi returns hardcoded for deepseek" {
+    const models = try fetchModelsFromApi(std.testing.allocator, "deepseek", null, null);
     defer {
         for (models) |m| std.testing.allocator.free(m);
         std.testing.allocator.free(models);
     }
-    try std.testing.expect(models.len == 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", models[0]);
-    try std.testing.expectEqualStrings("claude-sonnet-4-6", models[1]);
-    try std.testing.expectEqualStrings("claude-haiku-4-5", models[2]);
+    try std.testing.expect(models.len == 2);
+    try std.testing.expectEqualStrings("deepseek-chat", models[0]);
+    try std.testing.expectEqualStrings("deepseek-reasoner", models[1]);
 }
 
 test "fetchModelsFromApi returns hardcoded for ollama" {
@@ -4682,7 +4472,7 @@ test "CACHE_TTL_SECS is 12 hours" {
     try std.testing.expect(CACHE_TTL_SECS == 43200);
 }
 
-test "fetchModels returns models for anthropic (no network)" {
+test "fetchModels returns models for deepseek with isolated home (no network)" {
     if (comptime builtin.os.tag == .windows) return error.SkipZigTest;
     const c = @cImport({
         @cInclude("stdlib.h");
@@ -4715,24 +4505,14 @@ test "fetchModels returns models for anthropic (no network)" {
     defer std.testing.allocator.free(test_home_z);
     try std.testing.expectEqual(@as(c_int, 0), c.setenv(env_name.ptr, test_home_z.ptr, 1));
 
-    const models = try fetchModels(std.testing.allocator, "anthropic", null, null);
-    // Anthropic uses hardcoded fallback (allocated copies via fetchModelsFromApi)
-    defer {
-        for (models) |m| std.testing.allocator.free(m);
-        std.testing.allocator.free(models);
-    }
-    try std.testing.expect(models.len >= 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", models[0]);
-}
-
-test "fetchModels returns models for gemini (no network)" {
-    const models = try fetchModels(std.testing.allocator, "gemini", null, null);
+    const models = try fetchModels(std.testing.allocator, "deepseek", null, null);
+    // DeepSeek uses hardcoded fallback (allocated copies via fetchModelsFromApi)
     defer {
         for (models) |m| std.testing.allocator.free(m);
         std.testing.allocator.free(models);
     }
     try std.testing.expect(models.len >= 2);
-    try std.testing.expectEqualStrings("gemini-2.5-pro", models[0]);
+    try std.testing.expectEqualStrings("deepseek-chat", models[0]);
 }
 
 test "fetchModels returns models for deepseek (no network)" {
@@ -4763,27 +4543,19 @@ test "fetchModels returns fallback for unknown provider" {
         std.testing.allocator.free(models);
     }
     try std.testing.expect(models.len >= 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", models[0]);
-}
-
-test "fetchModels handles google alias" {
-    const models = try fetchModels(std.testing.allocator, "google", null, null);
-    defer {
-        for (models) |m| std.testing.allocator.free(m);
-        std.testing.allocator.free(models);
-    }
-    try std.testing.expect(models.len >= 2);
-    try std.testing.expectEqualStrings("gemini-2.5-pro", models[0]);
+    try std.testing.expectEqualStrings("anthropic/claude-sonnet-4.6", models[0]);
 }
 
 test "modelsDevProviderKey maps known providers" {
-    try std.testing.expectEqualStrings("anthropic", modelsDevProviderKey("claude-cli").?);
-    try std.testing.expectEqualStrings("google", modelsDevProviderKey("gemini").?);
-    try std.testing.expectEqualStrings("google", modelsDevProviderKey("gemini-cli").?);
-    try std.testing.expectEqualStrings("google-vertex", modelsDevProviderKey("vertex").?);
     try std.testing.expectEqualStrings("zai", modelsDevProviderKey("z.ai").?);
     try std.testing.expectEqualStrings("novita-ai", modelsDevProviderKey("novita").?);
     try std.testing.expect(modelsDevProviderKey("ollama") == null);
+    // Regression: removed native providers must not resolve to models.dev keys.
+    try std.testing.expect(modelsDevProviderKey("anthropic") == null);
+    try std.testing.expect(modelsDevProviderKey("gemini") == null);
+    try std.testing.expect(modelsDevProviderKey("gemini-cli") == null);
+    try std.testing.expect(modelsDevProviderKey("vertex") == null);
+    try std.testing.expect(modelsDevProviderKey("claude-cli") == null);
 }
 
 test "staticNativeModelCatalogForProvider maps native model endpoints" {

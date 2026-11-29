@@ -904,10 +904,6 @@ pub const Agent = struct {
     }
 
     fn providerAuthStatus(self: *const Agent, provider_name: []const u8) []const u8 {
-        if (providers.classifyProvider(provider_name) == .openai_codex_provider) {
-            return "oauth";
-        }
-
         const resolved_key = providers.resolveApiKeyFromConfig(
             self.allocator,
             provider_name,
@@ -6385,21 +6381,21 @@ test "slash /model provider renders interactive model choices for selected provi
     var agent = try makeTestAgent(allocator);
     defer agent.deinit();
     const configured_providers = [_]config_types.ProviderEntry{
-        .{ .name = "anthropic" },
+        .{ .name = "deepseek" },
         .{ .name = "openai" },
     };
     agent.memory_session_id = "qq:chat123";
-    agent.default_provider = "anthropic";
-    agent.model_name = "claude-opus-4-6";
-    agent.default_model = "claude-opus-4-6";
+    agent.default_provider = "deepseek";
+    agent.model_name = "deepseek-reasoner";
+    agent.default_model = "deepseek-reasoner";
     agent.configured_providers = &configured_providers;
 
-    const response = (try agent.handleSlashCommand("/model provider anthropic")).?;
+    const response = (try agent.handleSlashCommand("/model provider deepseek")).?;
     defer allocator.free(response);
 
     try std.testing.expect(std.mem.indexOf(u8, response, "<nc_choices>") != null);
     try std.testing.expect(std.mem.indexOf(u8, response, "Choose a model") != null);
-    try std.testing.expect(std.mem.indexOf(u8, response, "/model anthropic/claude-sonnet-4-6") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "/model deepseek/deepseek-chat") != null);
 }
 
 test "slash /model with a single configured provider renders models directly" {
@@ -6407,12 +6403,12 @@ test "slash /model with a single configured provider renders models directly" {
     var agent = try makeTestAgent(allocator);
     defer agent.deinit();
     const configured_providers = [_]config_types.ProviderEntry{
-        .{ .name = "anthropic" },
+        .{ .name = "deepseek" },
     };
     agent.memory_session_id = "qq:chat123";
-    agent.default_provider = "anthropic";
-    agent.model_name = "claude-opus-4-6";
-    agent.default_model = "claude-opus-4-6";
+    agent.default_provider = "deepseek";
+    agent.model_name = "deepseek-reasoner";
+    agent.default_model = "deepseek-reasoner";
     agent.configured_providers = &configured_providers;
 
     const response = (try agent.handleSlashCommand("/model")).?;
@@ -6420,7 +6416,7 @@ test "slash /model with a single configured provider renders models directly" {
 
     try std.testing.expect(std.mem.indexOf(u8, response, "<nc_choices>") != null);
     try std.testing.expect(std.mem.indexOf(u8, response, "Choose a model") != null);
-    try std.testing.expect(std.mem.indexOf(u8, response, "/model anthropic/claude-sonnet-4-6") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "/model deepseek/deepseek-chat") != null);
 }
 
 test "slash /model renders interactive choices for routed qq sessions" {

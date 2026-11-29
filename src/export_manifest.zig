@@ -110,7 +110,7 @@ pub fn run() !void {
         \\        "description": "Your provider API key",
         \\        "type": "secret",
         \\        "required": true,
-        \\        "condition": { "step": "provider", "not_in": "ollama,lm-studio,claude-cli,codex-cli,openai-codex" }
+        \\        "condition": { "step": "provider", "not_in": "ollama,lm-studio" }
         \\      },
         \\
     );
