@@ -982,6 +982,32 @@ fn appendSkillsSection(
     }
 }
 
+const EpochFields = struct {
+    year: u16,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+    weekday: u8, // 0 = Monday .. 6 = Sunday
+};
+
+fn epochFields(ts: i64) EpochFields {
+    const safe_ts: u64 = if (ts < 0) 0 else @intCast(ts);
+    const epoch_seconds = std.time.epoch.EpochSeconds{ .secs = safe_ts };
+    const epoch_day = epoch_seconds.getEpochDay();
+    const year_day = epoch_day.calculateYearDay();
+    const month_day = year_day.calculateMonthDay();
+    const day_seconds = epoch_seconds.getDaySeconds();
+    return .{
+        .year = year_day.year,
+        .month = @intFromEnum(month_day.month),
+        .day = month_day.day_index + 1,
+        .hour = day_seconds.getHoursIntoDay(),
+        .minute = day_seconds.getMinutesIntoHour(),
+        .weekday = @intCast((epoch_day.day + 3) % 7),
+    };
+}
+
 /// Append a human-readable date/time section using configured timezone.
 /// Supported timezone values:
 /// - "UTC" (default)
@@ -989,24 +1015,23 @@ fn appendSkillsSection(
 fn appendDateTimeSection(w: anytype, timezone: []const u8) !void {
     const offset_secs_opt = config_types.AgentConfig.parseTimezoneOffsetSeconds(timezone);
     const offset_secs = offset_secs_opt orelse 0;
-    const adjusted_ts: i64 = std_compat.time.timestamp() + offset_secs;
-    const safe_ts: u64 = if (adjusted_ts < 0) 0 else @intCast(adjusted_ts);
+    const f = epochFields(std_compat.time.timestamp() + offset_secs);
 
     const tz_label = if (offset_secs_opt != null) timezone else "UTC";
-    const epoch_seconds = std.time.epoch.EpochSeconds{ .secs = safe_ts };
-    const epoch_day = epoch_seconds.getEpochDay();
-    const year_day = epoch_day.calculateYearDay();
-    const month_day = year_day.calculateMonthDay();
-    const day_seconds = epoch_seconds.getDaySeconds();
-
-    const year = year_day.year;
-    const month = @intFromEnum(month_day.month);
-    const day = month_day.day_index + 1;
-    const hour = day_seconds.getHoursIntoDay();
-    const minute = day_seconds.getMinutesIntoHour();
-
     try w.print("## Current Date & Time\n\n{d}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2} {s}\n\n", .{
-        year, month, day, hour, minute, tz_label,
+        f.year, f.month, f.day, f.hour, f.minute, tz_label,
+    });
+}
+
+const weekday_names = [_][]const u8{ "周一", "周二", "周三", "周四", "周五", "周六", "周日" };
+
+/// Prepend the current Beijing time (UTC+8) to an incoming user message.
+/// Regression: QQ group sessions span days while the system-prompt date is cached
+/// at session start, so the agent booked Tencent meetings against a stale "today".
+pub fn stampWithBeijingTime(allocator: std.mem.Allocator, message: []const u8) ![]u8 {
+    const f = epochFields(std_compat.time.timestamp() + 8 * std.time.s_per_hour);
+    return std.fmt.allocPrint(allocator, "[北京时间 {d}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2} {s}]\n{s}", .{
+        f.year, f.month, f.day, f.hour, f.minute, weekday_names[f.weekday], message,
     });
 }
 
@@ -2261,6 +2286,38 @@ test "appendDateTimeSection supports fixed UTC offset" {
     buf = buf_writer.toArrayList();
     const output = buf.items;
     try std.testing.expect(std.mem.indexOf(u8, output, "UTC+08:00") != null);
+}
+
+test "epochFields at unix epoch is Thursday" {
+    const f = epochFields(0);
+    try std.testing.expectEqual(@as(u16, 1970), f.year);
+    try std.testing.expectEqual(@as(u8, 1), f.month);
+    try std.testing.expectEqual(@as(u8, 1), f.day);
+    try std.testing.expectEqual(@as(u8, 0), f.hour);
+    try std.testing.expectEqual(@as(u8, 0), f.minute);
+    try std.testing.expectEqual(@as(u8, 3), f.weekday);
+}
+
+test "epochFields applies Beijing offset and rolls weekday" {
+    // 1970-01-01 00:00 UTC + 8h = 08:00 Beijing, still Thursday.
+    const f = epochFields(8 * std.time.s_per_hour);
+    try std.testing.expectEqual(@as(u8, 8), f.hour);
+    try std.testing.expectEqual(@as(u8, 1), f.day);
+    try std.testing.expectEqual(@as(u8, 3), f.weekday);
+    // 2026-11-29 is a Sunday; 2026-11-28 16:00 UTC = 2026-11-29 00:00 Beijing.
+    const g = epochFields(1795881600 + 8 * std.time.s_per_hour);
+    try std.testing.expectEqual(@as(u16, 2026), g.year);
+    try std.testing.expectEqual(@as(u8, 11), g.month);
+    try std.testing.expectEqual(@as(u8, 29), g.day);
+    try std.testing.expectEqual(@as(u8, 6), g.weekday);
+}
+
+test "stampWithBeijingTime prepends time header and preserves message" {
+    // Regression: QQ group messages days apart must each carry the current Beijing time.
+    const stamped = try stampWithBeijingTime(std.testing.allocator, "帮我约个腾讯会议");
+    defer std.testing.allocator.free(stamped);
+    try std.testing.expect(std.mem.startsWith(u8, stamped, "[北京时间 202"));
+    try std.testing.expect(std.mem.endsWith(u8, stamped, "]\n帮我约个腾讯会议"));
 }
 
 test "parseUtcOffsetSeconds validates supported formats" {
