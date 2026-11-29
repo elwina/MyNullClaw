@@ -76,7 +76,7 @@ const TOP_LEVEL_USAGE = std.fmt.comptimePrint(
     \\  help         Show this help
     \\
     \\OPTIONS:
-    \\  onboard [--interactive] [--api-key KEY] [--provider PROV] [--model MODEL] [--memory MEM]
+    \\  onboard [--api-key KEY] [--provider PROV] [--model MODEL] [--memory MEM]
     \\  agent [-m MESSAGE] [-s SESSION] [--provider PROVIDER] [--model MODEL] [--temperature TEMP] [--workspace PATH] [--skill SKILL]
     \\  gateway [--port PORT] [--host HOST] [--workspace PATH]
     \\  status [--json]
@@ -4387,14 +4387,7 @@ fn runMcp(allocator: std.mem.Allocator, sub_args: []const []const u8) !void {
 
 // ── Onboard ──────────────────────────────────────────────────────
 
-const OnboardMode = enum {
-    quick,
-    interactive,
-    channels_only,
-};
-
 const OnboardArgs = struct {
-    mode: OnboardMode = .quick,
     api_key: ?[]const u8 = null,
     provider: ?[]const u8 = null,
     model: ?[]const u8 = null,
@@ -4406,7 +4399,6 @@ const OnboardArgParseResult = union(enum) {
     unknown_option: []const u8,
     missing_value: []const u8,
     unexpected_argument: []const u8,
-    invalid_combination: void,
 };
 
 fn parseOnboardArgs(sub_args: []const []const u8) OnboardArgParseResult {
@@ -4415,16 +4407,6 @@ fn parseOnboardArgs(sub_args: []const []const u8) OnboardArgParseResult {
     var i: usize = 0;
     while (i < sub_args.len) : (i += 1) {
         const arg = sub_args[i];
-        if (std.mem.eql(u8, arg, "--interactive")) {
-            if (parsed.mode == .channels_only) return .{ .invalid_combination = {} };
-            parsed.mode = .interactive;
-            continue;
-        }
-        if (std.mem.eql(u8, arg, "--channels-only")) {
-            if (parsed.mode == .interactive) return .{ .invalid_combination = {} };
-            parsed.mode = .channels_only;
-            continue;
-        }
         if (std.mem.eql(u8, arg, "--api-key")) {
             if (i + 1 >= sub_args.len) return .{ .missing_value = arg };
             i += 1;
@@ -4456,23 +4438,12 @@ fn parseOnboardArgs(sub_args: []const []const u8) OnboardArgParseResult {
         return .{ .unexpected_argument = arg };
     }
 
-    if (parsed.mode != .quick and
-        (parsed.api_key != null or parsed.provider != null or parsed.memory_backend != null))
-    {
-        return .{ .invalid_combination = {} };
-    }
-
     return .{ .ok = parsed };
 }
 
 fn printOnboardUsage() void {
     std.debug.print(
-        \\Usage: nullclaw onboard [--interactive | --channels-only | [--api-key KEY] [--provider PROV] [--model MODEL] [--memory MEM]]
-        \\
-        \\Modes:
-        \\  (default)         quick setup
-        \\  --interactive     run full interactive wizard
-        \\  --channels-only   reconfigure channels and allowlists only
+        \\Usage: nullclaw onboard [--api-key KEY] [--provider PROV] [--model MODEL] [--memory MEM]
         \\
         \\Quick setup options:
         \\  --api-key KEY     provider API key to persist in config
@@ -4483,7 +4454,6 @@ fn printOnboardUsage() void {
         \\Examples:
         \\  nullclaw onboard --api-key sk-... --provider openrouter
         \\  nullclaw onboard --api-key sk-... --provider custom:https://api.example.com/v1 --model minimaxai/minimax-m2.1
-        \\  nullclaw onboard --interactive
         \\
     , .{});
 }
@@ -4530,58 +4500,36 @@ fn runOnboard(allocator: std.mem.Allocator, sub_args: []const []const u8) !void 
             printOnboardUsage();
             std_compat.process.exit(1);
         },
-        .invalid_combination => {
-            std.debug.print("Invalid onboard option combination.\n", .{});
-            std.debug.print("Use either --interactive, --channels-only, or quick-setup flags.\n\n", .{});
-            printOnboardUsage();
-            std_compat.process.exit(1);
-        },
     };
 
-    switch (parsed.mode) {
-        .channels_only => yc.onboard.runChannelsOnly(allocator) catch |err| switch (err) {
-            error.InsecurePlaintextSecrets => {
-                yc.config.Config.printValidationError(error.InsecurePlaintextSecrets);
-                std_compat.process.exit(1);
-            },
-            else => return err,
+    yc.onboard.runQuickSetup(allocator, parsed.api_key, parsed.provider, parsed.model, parsed.memory_backend) catch |err| switch (err) {
+        error.InsecurePlaintextSecrets => {
+            yc.config.Config.printValidationError(error.InsecurePlaintextSecrets);
+            std_compat.process.exit(1);
         },
-        .interactive => yc.onboard.runWizard(allocator) catch |err| switch (err) {
-            error.InsecurePlaintextSecrets => {
-                yc.config.Config.printValidationError(error.InsecurePlaintextSecrets);
-                std_compat.process.exit(1);
-            },
-            else => return err,
+        error.UnknownProvider => {
+            const requested = parsed.provider orelse "(missing)";
+            std.debug.print("Unknown provider '{s}' for quick setup.\n", .{requested});
+            printKnownOnboardProviders();
+            std_compat.process.exit(1);
         },
-        .quick => yc.onboard.runQuickSetup(allocator, parsed.api_key, parsed.provider, parsed.model, parsed.memory_backend) catch |err| switch (err) {
-            error.InsecurePlaintextSecrets => {
-                yc.config.Config.printValidationError(error.InsecurePlaintextSecrets);
-                std_compat.process.exit(1);
-            },
-            error.UnknownProvider => {
-                const requested = parsed.provider orelse "(missing)";
-                std.debug.print("Unknown provider '{s}' for quick setup.\n", .{requested});
-                printKnownOnboardProviders();
-                std_compat.process.exit(1);
-            },
-            error.UnknownMemoryBackend => {
-                const requested = parsed.memory_backend orelse "(missing)";
-                std.debug.print("Unknown memory backend '{s}' for quick setup.\n", .{requested});
-                std.debug.print("Known memory backends: {s}\n", .{yc.memory.registry.known_backends_csv});
-                printEnabledMemoryBackends(allocator);
-                std_compat.process.exit(1);
-            },
-            error.MemoryBackendDisabledInBuild => {
-                const requested = parsed.memory_backend orelse "(missing)";
-                const engine_token = yc.memory.registry.engineTokenForBackend(requested) orelse requested;
-                std.debug.print("Memory backend '{s}' is disabled in this build.\n", .{requested});
-                std.debug.print("Rebuild with -Dengines={s} (or include it in -Dengines=... list).\n", .{engine_token});
-                printEnabledMemoryBackends(allocator);
-                std_compat.process.exit(1);
-            },
-            else => return err,
+        error.UnknownMemoryBackend => {
+            const requested = parsed.memory_backend orelse "(missing)";
+            std.debug.print("Unknown memory backend '{s}' for quick setup.\n", .{requested});
+            std.debug.print("Known memory backends: {s}\n", .{yc.memory.registry.known_backends_csv});
+            printEnabledMemoryBackends(allocator);
+            std_compat.process.exit(1);
         },
-    }
+        error.MemoryBackendDisabledInBuild => {
+            const requested = parsed.memory_backend orelse "(missing)";
+            const engine_token = yc.memory.registry.engineTokenForBackend(requested) orelse requested;
+            std.debug.print("Memory backend '{s}' is disabled in this build.\n", .{requested});
+            std.debug.print("Rebuild with -Dengines={s} (or include it in -Dengines=... list).\n", .{engine_token});
+            printEnabledMemoryBackends(allocator);
+            std_compat.process.exit(1);
+        },
+        else => return err,
+    };
 }
 
 // ── Channel Start ────────────────────────────────────────────────
@@ -5201,7 +5149,6 @@ test "parseOnboardArgs parses quick setup flags" {
     const args = [_][]const u8{ "--api-key", "sk-test", "--provider", "openrouter", "--memory", "markdown" };
     switch (parseOnboardArgs(&args)) {
         .ok => |parsed| {
-            try std.testing.expectEqual(OnboardMode.quick, parsed.mode);
             try std.testing.expectEqualStrings("sk-test", parsed.api_key.?);
             try std.testing.expectEqualStrings("openrouter", parsed.provider.?);
             try std.testing.expectEqualStrings("markdown", parsed.memory_backend.?);
@@ -5210,15 +5157,12 @@ test "parseOnboardArgs parses quick setup flags" {
     }
 }
 
-test "parseOnboardArgs parses interactive mode" {
+test "parseOnboardArgs rejects removed interactive mode" {
+    // Regression: the interactive wizard was removed (minimal claw); the flag
+    // must be reported as unknown instead of silently starting quick setup.
     const args = [_][]const u8{"--interactive"};
     switch (parseOnboardArgs(&args)) {
-        .ok => |parsed| {
-            try std.testing.expectEqual(OnboardMode.interactive, parsed.mode);
-            try std.testing.expect(parsed.api_key == null);
-            try std.testing.expect(parsed.provider == null);
-            try std.testing.expect(parsed.memory_backend == null);
-        },
+        .unknown_option => |opt| try std.testing.expectEqualStrings("--interactive", opt),
         else => return error.TestUnexpectedResult,
     }
 }
@@ -5239,10 +5183,11 @@ test "parseOnboardArgs reports missing option value" {
     }
 }
 
-test "parseOnboardArgs rejects mixed interactive and quick flags" {
-    const args = [_][]const u8{ "--interactive", "--provider", "openrouter" };
+test "parseOnboardArgs rejects removed channels-only mode" {
+    // Regression: --channels-only was removed with the interactive wizard.
+    const args = [_][]const u8{ "--channels-only", "--provider", "openrouter" };
     switch (parseOnboardArgs(&args)) {
-        .invalid_combination => {},
+        .unknown_option => |opt| try std.testing.expectEqualStrings("--channels-only", opt),
         else => return error.TestUnexpectedResult,
     }
 }
