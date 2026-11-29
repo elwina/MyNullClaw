@@ -30,3 +30,6 @@ config.json
 .cursor/
 .trae/
 .codebuddy/
+
+# local production backups (kept on Google Drive, never in git)
+.backup-tmp/
