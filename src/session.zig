@@ -312,11 +312,6 @@ pub const SessionManager = struct {
     subagent_manager: ?*@import("subagent.zig").SubagentManager = null,
     cost_tracker: ?cost_mod.CostTracker = null,
 
-    /// Result of the startup vision probe against the configured model.
-    /// null = not yet confirmed (probe not run, skipped, or inconclusive), true = model accepts images,
-    /// false = model rejected images (ProviderDoesNotSupportVision).
-    vision_capable: ?bool = null,
-
     mutex: std_compat.sync.Mutex,
     usage_log_mutex: std_compat.sync.Mutex,
     claim_state_io_mutex: std_compat.sync.Mutex,
@@ -419,82 +414,6 @@ pub const SessionManager = struct {
         self.claim_attempts.deinit(self.allocator);
 
         if (self.claim_state_path) |path| self.allocator.free(path);
-    }
-
-    /// Probe whether the configured model accepts image input by sending a minimal
-    /// 1×1 white JPEG directly to the provider (no session history, no tools).
-    /// Sets self.vision_capable to true/false accordingly. Errors other than
-    /// ProviderDoesNotSupportVision leave the result unset so callers can fall
-    /// back to explicit configuration. The result is cached once confirmed.
-    pub fn probeVision(self: *SessionManager, allocator: std.mem.Allocator) void {
-        if (self.vision_capable != null) return;
-
-        var owned_probe_model_ref: ?[]u8 = null;
-        defer if (owned_probe_model_ref) |model_ref| allocator.free(model_ref);
-
-        const probe_model_ref = blk: {
-            for (self.config.model_routes) |route| {
-                if (!std.mem.eql(u8, route.hint, "vision")) continue;
-                const route_model_ref = std.fmt.allocPrint(allocator, "{s}/{s}", .{ route.provider, route.model }) catch {
-                    log.info("vision probe: failed to build route model reference, skipping", .{});
-                    return;
-                };
-                owned_probe_model_ref = route_model_ref;
-                break :blk route_model_ref;
-            }
-            break :blk self.config.default_model orelse {
-                log.info("vision probe: no default model configured, skipping", .{});
-                return;
-            };
-        };
-
-        if (!self.provider.supportsVisionForModel(probe_model_ref)) {
-            log.info("vision probe: model '{s}' is already marked as text-only", .{probe_model_ref});
-            self.vision_capable = false;
-            return;
-        }
-
-        // Minimal 1×1 white JPEG (~500 bytes) — sufficient to test vision acceptance
-        // without triggering expensive model compute.
-        const tiny_jpeg_b64 =
-            "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8U" ++
-            "HRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgN" ++
-            "DRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIy" ++
-            "MjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQ" ++
-            "AAAAAAAAAAAAAAAAAAAP/EABQBAQAAAAAAAAAAAAAAAAAAAAD/xAAUEQEAAAAAAAAAAAAA" ++
-            "AAAAAAAA/9oADAMBAAIRAxEAPwCwABmX/9k=";
-
-        const content_parts = [_]providers.ContentPart{
-            .{ .text = "." },
-            .{ .image_base64 = .{ .data = tiny_jpeg_b64, .media_type = "image/jpeg" } },
-        };
-        const probe_msg = providers.ChatMessage{
-            .role = .user,
-            .content = ".",
-            .content_parts = &content_parts,
-        };
-        const probe_req = providers.ChatRequest{
-            .messages = &[_]providers.ChatMessage{probe_msg},
-            .model = probe_model_ref,
-            .temperature = 0.0,
-            .max_tokens = 1,
-            .timeout_secs = self.config.gateway.request_timeout_secs,
-        };
-
-        log.info("vision probe: querying model '{s}' for image support", .{probe_model_ref});
-        const resp = self.provider.chat(allocator, probe_req, probe_model_ref, 0.0) catch |err| {
-            if (err == error.ProviderDoesNotSupportVision) {
-                log.info("vision probe: model '{s}' does not support vision", .{probe_model_ref});
-                self.vision_capable = false;
-            } else {
-                log.info("vision probe: model '{s}' probe inconclusive ({s}), leaving capability unset", .{ probe_model_ref, @errorName(err) });
-            }
-            return;
-        };
-        if (resp.content) |c| allocator.free(c);
-        if (resp.reasoning_content) |c| allocator.free(c);
-        log.info("vision probe: model '{s}' confirmed vision support", .{probe_model_ref});
-        self.vision_capable = true;
     }
 
     fn detectSubagentManager(tools: []const Tool) ?*@import("subagent.zig").SubagentManager {
@@ -1294,8 +1213,6 @@ pub const SessionManager = struct {
             .web_search_base_url = self.config.http_request.search_base_url,
             .web_search_provider = self.config.http_request.search_provider,
             .web_search_fallback_providers = self.config.http_request.search_fallback_providers,
-            .browser_enabled = self.config.browser.enabled,
-            .screenshot_enabled = true,
             .mcp_server_configs = self.config.mcp_servers,
             .agents = self.config.agents,
             .configured_providers = self.config.providers,
@@ -2781,75 +2698,6 @@ fn testConfig() Config {
         .default_model = "test/mock-model",
         .allocator = testing.allocator,
     };
-}
-
-test "probeVision caches unsupported result" {
-    var mock = MockProvider{
-        .response = "ok",
-        .chat_error = error.ProviderDoesNotSupportVision,
-        .supports_vision = true,
-    };
-    const cfg = testConfig();
-    var sm = testSessionManager(testing.allocator, &mock, &cfg);
-
-    sm.probeVision(testing.allocator);
-    try testing.expectEqual(@as(?bool, false), sm.vision_capable);
-    try testing.expectEqual(@as(usize, 1), mock.chat_calls);
-
-    sm.probeVision(testing.allocator);
-    try testing.expectEqual(@as(usize, 1), mock.chat_calls);
-}
-
-test "probeVision leaves capability unset on transient provider failure" {
-    // Regression: inconclusive startup probes must fall back to cfg.a2a.multi_modal.
-    var mock = MockProvider{
-        .response = "ok",
-        .chat_error = error.ProviderError,
-        .supports_vision = true,
-    };
-    const cfg = testConfig();
-    var sm = testSessionManager(testing.allocator, &mock, &cfg);
-
-    sm.probeVision(testing.allocator);
-    try testing.expect(sm.vision_capable == null);
-    try testing.expectEqual(@as(usize, 1), mock.chat_calls);
-}
-
-test "probeVision skips network probe when provider already reports no vision support" {
-    var mock = MockProvider{
-        .response = "ok",
-        .supports_vision = false,
-    };
-    const cfg = testConfig();
-    var sm = testSessionManager(testing.allocator, &mock, &cfg);
-
-    sm.probeVision(testing.allocator);
-    try testing.expectEqual(@as(?bool, false), sm.vision_capable);
-    try testing.expectEqual(@as(usize, 0), mock.chat_calls);
-}
-
-test "probeVision uses vision route model ref and gateway timeout" {
-    var mock = MockProvider{
-        .response = "ok",
-        .vision_model = "openrouter/openai/gpt-4.1",
-    };
-    var cfg = testConfig();
-    cfg.default_model = "text-only";
-    cfg.gateway.request_timeout_secs = 77;
-    cfg.model_routes = &.{
-        .{
-            .hint = "vision",
-            .provider = "openrouter",
-            .model = "openai/gpt-4.1",
-        },
-    };
-    var sm = testSessionManager(testing.allocator, &mock, &cfg);
-
-    sm.probeVision(testing.allocator);
-    try testing.expectEqual(@as(?bool, true), sm.vision_capable);
-    try testing.expectEqual(@as(usize, 1), mock.chat_calls);
-    try testing.expectEqualStrings("openrouter/openai/gpt-4.1", mock.lastChatModel());
-    try testing.expectEqual(@as(u64, 77), mock.last_request_timeout_secs);
 }
 
 fn testBuildClaimToken(
@@ -4370,7 +4218,7 @@ test "processMessageStreaming forwards tool progress hints" {
     );
     defer testing.allocator.free(resp);
 
-    // Regression: A2A streaming depends on this sink to observe tool-call starts.
+    // Regression: streaming replies depend on this sink to observe tool-call starts.
     try testing.expectEqual(@as(usize, 1), collector.count);
     try testing.expectEqualStrings("probe", collector.lastText());
 }
@@ -5039,7 +4887,7 @@ test "processMessage runtime slash commands persist across reload" {
         "/tts always provider test-provider limit 120 summary on audio on",
         "/session ttl 5m",
         "/focus incident-123",
-        "/dock-telegram",
+        "/dock-qq",
         "/activation always",
         "/send on",
         "/debug reset",
@@ -5049,7 +4897,7 @@ test "processMessage runtime slash commands persist across reload" {
         "/tts tagged provider replay-provider limit 77 summary off audio off",
         "/session ttl 30s",
         "/unfocus",
-        "/dock-slack",
+        "/dock-qq",
         "/activation mention",
         "/send inherit",
         "/elevated full",
@@ -5083,7 +4931,7 @@ test "processMessage runtime slash commands persist across reload" {
     try testing.expect(!live_session.agent.tts_audio);
     try testing.expectEqual(@as(?u64, 30), live_session.agent.session_ttl_secs);
     try testing.expect(live_session.agent.focus_target == null);
-    try testing.expectEqualStrings("slack", live_session.agent.dock_target.?);
+    try testing.expectEqualStrings("qq", live_session.agent.dock_target.?);
     try testing.expect(live_session.agent.activation_mode == .mention);
     try testing.expect(live_session.agent.send_mode == .inherit);
     try testing.expectEqual(@as(usize, 0), live_session.agent.historyLen());
@@ -5119,7 +4967,7 @@ test "processMessage runtime slash commands persist across reload" {
     try testing.expect(!restored.agent.tts_audio);
     try testing.expectEqual(@as(?u64, 30), restored.agent.session_ttl_secs);
     try testing.expect(restored.agent.focus_target == null);
-    try testing.expectEqualStrings("slack", restored.agent.dock_target.?);
+    try testing.expectEqualStrings("qq", restored.agent.dock_target.?);
     try testing.expect(restored.agent.activation_mode == .mention);
     try testing.expect(restored.agent.send_mode == .inherit);
     try testing.expectEqual(@as(usize, 0), restored.agent.historyLen());

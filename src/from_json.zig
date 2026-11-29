@@ -16,7 +16,6 @@ const WizardAnswers = struct {
     api_key: ?[]const u8 = null,
     model: ?[]const u8 = null,
     memory: ?std.json.Value = null,
-    tunnel: ?[]const u8 = null,
     autonomy: ?[]const u8 = null,
     gateway_port: ?u16 = null,
     /// Override config/workspace directory (used by nullhub for instance isolation).
@@ -25,13 +24,6 @@ const WizardAnswers = struct {
 };
 
 const AutonomySelectionError = error{InvalidAutonomyLevel};
-
-fn isKnownTunnelProvider(tunnel: []const u8) bool {
-    for (onboard.tunnel_options) |option| {
-        if (std.mem.eql(u8, option, tunnel)) return true;
-    }
-    return false;
-}
 
 fn applyAutonomySelection(cfg: *Config, autonomy: []const u8) AutonomySelectionError!void {
     if (std.mem.eql(u8, autonomy, "supervised")) {
@@ -70,7 +62,7 @@ fn applyChannelKey(webhook_selected: *bool, channel_key: []const u8) void {
     if (!channel_catalog.isBuildEnabled(meta.id)) return;
     switch (meta.id) {
         .webhook => webhook_selected.* = true,
-        .cli, .web => {}, // Always enabled by default, no config needed.
+        .cli => {}, // Always enabled by default, no config needed.
         else => {}, // Other channels need manual config; silently skip.
     }
 }
@@ -94,7 +86,7 @@ fn applyConfigPatchFields(cfg: *Config, raw_parsed: ?std.json.Parsed(std.json.Va
 
     var root_obj: std.json.ObjectMap = .empty;
     defer root_obj.deinit(cfg.allocator);
-    const patch_fields = [_][]const u8{ "gateway", "a2a", "tools", "memory" };
+    const patch_fields = [_][]const u8{ "gateway", "tools", "memory" };
     for (patch_fields) |field| {
         const value = rp.value.object.get(field) orelse continue;
         if (value == .object) try root_obj.put(cfg.allocator, field, value);
@@ -145,7 +137,6 @@ fn initConfigWithCustomHome(backing_allocator: std.mem.Allocator, home_dir: []co
     cfg.config_path = config_path;
     cfg.workspace_dir = workspace_dir;
     cfg.workspace_dir_override = workspace_dir;
-    try cfg.backfillRuntimeDerivedFields();
     cfg.syncFlatFields();
 
     return cfg;
@@ -560,15 +551,6 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !void {
         }
     }
 
-    // Apply tunnel provider
-    if (answers.tunnel) |t| {
-        if (!isKnownTunnelProvider(t)) {
-            std.debug.print("error: invalid tunnel provider '{s}'\n", .{t});
-            std_compat.process.exit(1);
-        }
-        cfg.tunnel.provider = try cfg.allocator.dupe(u8, t);
-    }
-
     // Apply autonomy level
     if (answers.autonomy) |a| {
         applyAutonomySelection(&cfg, a) catch {
@@ -590,8 +572,8 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !void {
 
     // Apply channels from raw JSON payload.
     // Supports:
-    // - legacy CSV string: "channels": "cli,web,webhook"
-    // - wizard object map: "channels": {"telegram": {"default": {...}}}
+    // - legacy CSV string: "channels": "cli,webhook"
+    // - wizard object map: "channels": {"qq": {"default": {...}}}
     if (raw_parsed) |rp| {
         if (rp.value == .object) {
             if (rp.value.object.get("channels")) |channels_val| {
@@ -613,8 +595,6 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !void {
     if (cfg.default_model == null) {
         cfg.default_model = try cfg.allocator.dupe(u8, onboard.defaultModelForProvider(cfg.default_provider));
     }
-
-    try cfg.backfillRuntimeDerivedFields();
 
     // Sync flat convenience fields
     cfg.syncFlatFields();
@@ -653,12 +633,6 @@ test "from_json requires JSON argument" {
     // The real integration test is: nullclaw --from-json '{"provider":"openrouter"}'
 }
 
-test "isKnownTunnelProvider validates wizard options" {
-    try std.testing.expect(isKnownTunnelProvider("none"));
-    try std.testing.expect(isKnownTunnelProvider("cloudflare"));
-    try std.testing.expect(!isKnownTunnelProvider("invalid-tunnel"));
-}
-
 test "applyAutonomySelection rejects invalid value" {
     var cfg = Config{
         .workspace_dir = "/tmp",
@@ -693,7 +667,7 @@ test "applyChannelsFromString enables webhook from csv" {
         .allocator = std.testing.allocator,
     };
 
-    applyChannelsFromString(&cfg, "cli,webhook,web");
+    applyChannelsFromString(&cfg, "cli,webhook");
     try std.testing.expect(cfg.channels.webhook != null);
     try std.testing.expectEqual(@as(u16, 3000), cfg.channels.webhook.?.port);
 }
@@ -706,11 +680,11 @@ test "applyChannelsFromString ignores unknown channels" {
     };
 
     // Unknown channels are silently skipped (future-proofing).
-    applyChannelsFromString(&cfg, "cli,web,future-channel,telegram");
+    applyChannelsFromString(&cfg, "cli,future-channel,telegram");
     try std.testing.expect(cfg.channels.webhook == null);
 }
 
-test "applyChannelsFromObject maps wizard telegram account and dotted keys" {
+test "applyChannelsFromObject maps wizard qq account" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
@@ -724,11 +698,12 @@ test "applyChannelsFromObject maps wizard telegram account and dotted keys" {
     const payload =
         \\{
         \\  "channels": {
-        \\    "telegram": {
+        \\    "qq": {
         \\      "default": {
-        \\        "bot_token": "123:ABC",
-        \\        "interactive.enabled": true,
-        \\        "interactive.ttl_secs": 42
+        \\        "app_id": "appid",
+        \\        "app_secret": "appsecret",
+        \\        "bot_token": "bottoken",
+        \\        "receive_mode": "websocket"
         \\      }
         \\    }
         \\  }
@@ -738,11 +713,11 @@ test "applyChannelsFromObject maps wizard telegram account and dotted keys" {
     defer parsed.deinit();
 
     try applyChannelsFromObject(&cfg, parsed.value.object.get("channels").?.object);
-    try std.testing.expectEqual(@as(usize, 1), cfg.channels.telegram.len);
-    try std.testing.expectEqualStrings("default", cfg.channels.telegram[0].account_id);
-    try std.testing.expectEqualStrings("123:ABC", cfg.channels.telegram[0].bot_token);
-    try std.testing.expect(cfg.channels.telegram[0].interactive.enabled);
-    try std.testing.expectEqual(@as(u64, 42), cfg.channels.telegram[0].interactive.ttl_secs);
+    try std.testing.expectEqual(@as(usize, 1), cfg.channels.qq.len);
+    try std.testing.expectEqualStrings("default", cfg.channels.qq[0].account_id);
+    try std.testing.expectEqualStrings("appid", cfg.channels.qq[0].app_id);
+    try std.testing.expectEqualStrings("bottoken", cfg.channels.qq[0].bot_token);
+    try std.testing.expectEqual(config_mod.QQReceiveMode.websocket, cfg.channels.qq[0].receive_mode);
 }
 
 test "applyChannelsFromObject maps single-account webhook channel" {
@@ -798,25 +773,8 @@ test "applyConfigPatchFields maps generic wizard config fields" {
         \\    "idempotency_ttl_secs": 30,
         \\    "paired_tokens": ["nullhub-local-test"]
         \\  },
-        \\  "a2a": {
-        \\    "enabled": true,
-        \\    "multi_modal": true,
-        \\    "name": "Desktop Overlay"
-        \\  },
         \\  "tools": {
-        \\    "media": {
-        \\      "audio": {
-        \\        "enabled": true,
-        \\        "language": "en",
-        \\        "models": [
-        \\          {
-        \\            "provider": "openai",
-        \\            "model": "whisper-1",
-        \\            "base_url": "https://api.openai.com/v1/audio/transcriptions"
-        \\          }
-        \\        ]
-        \\      }
-        \\    }
+        \\    "shell_timeout_secs": 45
         \\  },
         \\  "memory": {
         \\    "profile": "minimal_none",
@@ -836,14 +794,7 @@ test "applyConfigPatchFields maps generic wizard config fields" {
     try std.testing.expectEqual(@as(u64, 30), cfg.gateway.idempotency_ttl_secs);
     try std.testing.expectEqual(@as(usize, 1), cfg.gateway.paired_tokens.len);
     try std.testing.expectEqualStrings("nullhub-local-test", cfg.gateway.paired_tokens[0]);
-    try std.testing.expect(cfg.a2a.enabled);
-    try std.testing.expect(cfg.a2a.multi_modal);
-    try std.testing.expectEqualStrings("Desktop Overlay", cfg.a2a.name);
-    try std.testing.expect(cfg.audio_media.enabled);
-    try std.testing.expectEqualStrings("openai", cfg.audio_media.provider);
-    try std.testing.expectEqualStrings("whisper-1", cfg.audio_media.model);
-    try std.testing.expectEqualStrings("en", cfg.audio_media.language.?);
-    try std.testing.expectEqualStrings("https://api.openai.com/v1/audio/transcriptions", cfg.audio_media.base_url.?);
+    try std.testing.expectEqual(@as(u64, 45), cfg.tools.shell_timeout_secs);
     try std.testing.expectEqualStrings("minimal_none", cfg.memory.profile);
     try std.testing.expectEqualStrings("none", cfg.memory.backend);
     try std.testing.expect(!cfg.memory.auto_save);
@@ -928,22 +879,22 @@ test "applyLegacyProviderAnswers preserves existing providers when updating flat
                 .api_key = "sk-or-existing",
             },
             .{
-                .name = "google-vertex",
-                .api_key = "vertex-old",
-                .base_url = "https://vertex.example/v1",
+                .name = "mimo",
+                .api_key = "xiaomi-old",
+                .base_url = "https://mimo.example/v1",
             },
         },
     };
 
     try applyLegacyProviderAnswers(&cfg, .{
-        .provider = "vertex",
-        .api_key = "vertex-new",
+        .provider = "xiaomi",
+        .api_key = "xiaomi-new",
     });
 
-    try std.testing.expectEqualStrings("vertex", cfg.default_provider);
-    try std.testing.expectEqualStrings(onboard.defaultModelForProvider("vertex"), cfg.default_model.?);
+    try std.testing.expectEqualStrings("xiaomi", cfg.default_provider);
+    try std.testing.expectEqualStrings(onboard.defaultModelForProvider("xiaomi"), cfg.default_model.?);
     try std.testing.expectEqual(@as(usize, 2), cfg.providers.len);
     try std.testing.expectEqualStrings("sk-or-existing", cfg.getProviderKey("openrouter").?);
-    try std.testing.expectEqualStrings("vertex-new", cfg.getProviderKey("google-vertex").?);
-    try std.testing.expectEqualStrings("https://vertex.example/v1", cfg.getProviderBaseUrl("vertex").?);
+    try std.testing.expectEqualStrings("xiaomi-new", cfg.getProviderKey("mimo").?);
+    try std.testing.expectEqualStrings("https://mimo.example/v1", cfg.getProviderBaseUrl("xiaomi").?);
 }

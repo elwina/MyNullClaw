@@ -21,19 +21,6 @@ pub const sqlite = if (build_options.enable_sqlite) @import("engines/sqlite.zig"
 pub const markdown = @import("engines/markdown.zig");
 pub const none = @import("engines/none.zig");
 pub const memory_lru = @import("engines/memory_lru.zig");
-pub const lucid = if (build_options.enable_memory_lucid) @import("engines/lucid.zig") else struct {
-    pub const LucidMemory = struct {};
-};
-pub const postgres = if (build_options.enable_postgres) @import("engines/postgres.zig") else struct {};
-pub const redis = @import("engines/redis.zig");
-pub const lancedb = if (build_options.enable_memory_lancedb) @import("engines/lancedb.zig") else struct {
-    pub const LanceDbMemory = struct {};
-};
-pub const api = @import("engines/api.zig");
-pub const clickhouse = @import("engines/clickhouse.zig");
-pub const kg = if (build_options.enable_memory_kg) @import("engines/kg.zig") else struct {
-    pub const KgMemory = struct {};
-};
 pub const registry = @import("engines/registry.zig");
 
 // retrieval/ (Layer B: Retrieval Engine)
@@ -50,12 +37,7 @@ pub const llm_reranker = @import("retrieval/llm_reranker.zig");
 pub const vector = @import("vector/math.zig");
 pub const vector_store = @import("vector/store.zig");
 pub const embeddings = @import("vector/embeddings.zig");
-pub const embeddings_gemini = @import("vector/embeddings_gemini.zig");
-pub const embeddings_voyage = @import("vector/embeddings_voyage.zig");
-pub const embeddings_ollama = @import("vector/embeddings_ollama.zig");
 pub const provider_router = @import("vector/provider_router.zig");
-pub const store_qdrant = @import("vector/store_qdrant.zig");
-pub const store_pgvector = @import("vector/store_pgvector.zig");
 pub const vector_key = @import("vector/key_codec.zig");
 pub const circuit_breaker = @import("vector/circuit_breaker.zig");
 pub const outbox = @import("vector/outbox.zig");
@@ -75,13 +57,6 @@ pub const SqliteMemory = sqlite.SqliteMemory;
 pub const MarkdownMemory = markdown.MarkdownMemory;
 pub const NoneMemory = none.NoneMemory;
 pub const InMemoryLruMemory = memory_lru.InMemoryLruMemory;
-pub const LucidMemory = lucid.LucidMemory;
-pub const PostgresMemory = if (build_options.enable_postgres) postgres.PostgresMemory else struct {};
-pub const RedisMemory = redis.RedisMemory;
-pub const ClickHouseMemory = clickhouse.ClickHouseMemory;
-pub const LanceDbMemory = lancedb.LanceDbMemory;
-pub const ApiMemory = api.ApiMemory;
-pub const KgMemory = kg.KgMemory;
 pub const ResponseCache = cache.ResponseCache;
 pub const Chunk = chunker.Chunk;
 pub const chunkMarkdown = chunker.chunkMarkdown;
@@ -111,7 +86,6 @@ pub const VectorResult = vector_store.VectorResult;
 pub const HealthStatus = vector_store.HealthStatus;
 pub const SqliteSharedVectorStore = vector_store.SqliteSharedVectorStore;
 pub const SqliteSidecarVectorStore = vector_store.SqliteSidecarVectorStore;
-pub const QdrantVectorStore = store_qdrant.QdrantVectorStore;
 pub const freeVectorResults = vector_store.freeVectorResults;
 pub const VectorOutbox = outbox.VectorOutbox;
 pub const CircuitBreaker = circuit_breaker.CircuitBreaker;
@@ -562,8 +536,8 @@ pub const Memory = struct {
 pub const ResolvedConfig = struct {
     primary_backend: []const u8,
     retrieval_mode: []const u8, // "disabled" | "keyword" | "hybrid"
-    vector_mode: []const u8, // "none" | "sqlite_shared" | "sqlite_sidecar" | "sqlite_ann" | "qdrant" | "pgvector"
-    embedding_provider: []const u8, // "none" | "openai" | "gemini" | "voyage" | "ollama" | "auto"
+    vector_mode: []const u8, // "none" | "sqlite_shared" | "sqlite_sidecar" | "sqlite_ann"
+    embedding_provider: []const u8, // "none" | "openai" | "auto" | "custom:<url>"
     rollout_mode: []const u8,
     vector_sync_mode: []const u8, // "best_effort" | "durable_outbox"
     hygiene_enabled: bool,
@@ -938,11 +912,7 @@ pub fn initRuntime(
         return null;
     };
 
-    const pg_cfg: ?config_types.MemoryPostgresConfig = if (std.mem.eql(u8, config.backend, "postgres")) config.postgres else null;
-    const redis_cfg: ?config_types.MemoryRedisConfig = if (std.mem.eql(u8, config.backend, "redis")) config.redis else null;
-    const api_cfg: ?config_types.MemoryApiConfig = if (std.mem.eql(u8, config.backend, "api")) config.api else null;
-    const clickhouse_cfg: ?config_types.MemoryClickHouseConfig = if (std.mem.eql(u8, config.backend, "clickhouse")) config.clickhouse else null;
-    const cfg = registry.resolvePaths(allocator, desc, workspace_dir, pg_cfg, redis_cfg, api_cfg, clickhouse_cfg) catch |err| {
+    const cfg = registry.resolvePaths(allocator, desc, workspace_dir) catch |err| {
         log.warn("memory path resolution failed for backend '{s}': {}", .{ config.backend, err });
         return null;
     };
@@ -955,7 +925,6 @@ pub fn initRuntime(
             log.warn("common causes: database locked/read-only, corrupt sqlite file, or sqlite build without FTS5", .{});
             log.warn("hint: stop other nullclaw processes; if needed, back up/remove the db file and retry", .{});
         }
-        if (cfg.postgres_url) |pu| allocator.free(std.mem.span(pu));
         if (cfg.db_path) |p| allocator.free(std.mem.span(p));
         return null;
     };
@@ -1083,55 +1052,13 @@ pub fn initRuntime(
 
         // 2. Resolve vector store mode based on config.search.store.kind
         //    "auto"           → sqlite_shared if primary is sqlite-based, else sqlite_sidecar
-        //    "qdrant"         → QdrantVectorStore via REST API
-        //    "pgvector"       → PgvectorVectorStore via libpq (requires enable_postgres)
         //    "sqlite_shared"  → explicit sqlite shared (requires sqlite-based primary)
         //    "sqlite_sidecar" → explicit sqlite sidecar (separate vectors.db)
         //    "sqlite_ann"     → sqlite shared + ANN prefilter (experimental)
         var db_handle_for_outbox: ?*c.sqlite3 = null;
         const store_kind = config.search.store.kind;
 
-        if (std.mem.eql(u8, store_kind, "qdrant")) {
-            // Qdrant via REST API
-            if (config.search.store.qdrant_url.len == 0) {
-                log.warn("vector store kind 'qdrant' requires search.store.qdrant_url to be set", .{});
-                break :vec_plane;
-            }
-            const qdrant = store_qdrant.QdrantVectorStore.init(allocator, .{
-                .url = config.search.store.qdrant_url,
-                .api_key = if (config.search.store.qdrant_api_key.len > 0) config.search.store.qdrant_api_key else null,
-                .collection_name = config.search.store.qdrant_collection,
-                .dimensions = config.search.dimensions,
-            }) catch |err| {
-                log.warn("qdrant vector store init failed: {}", .{err});
-                break :vec_plane;
-            };
-            vs_iface = qdrant.store();
-            resolved_vector_mode = "qdrant";
-        } else if (std.mem.eql(u8, store_kind, "pgvector")) {
-            // pgvector via PostgreSQL
-            if (build_options.enable_postgres) {
-                const pg_url = if (config.postgres.url.len > 0)
-                    config.postgres.url
-                else {
-                    log.warn("vector store kind 'pgvector' requires postgres.url to be set", .{});
-                    break :vec_plane;
-                };
-                const pgvs = store_pgvector.PgvectorVectorStore.init(allocator, .{
-                    .connection_url = pg_url,
-                    .table_name = config.search.store.pgvector_table,
-                    .dimensions = config.search.dimensions,
-                }) catch |err| {
-                    log.warn("pgvector vector store init failed: {}", .{err});
-                    break :vec_plane;
-                };
-                vs_iface = pgvs.store();
-                resolved_vector_mode = "pgvector";
-            } else {
-                log.warn("vector store kind 'pgvector' requires build with enable_postgres=true", .{});
-                break :vec_plane;
-            }
-        } else if (!build_options.enable_sqlite) {
+        if (!build_options.enable_sqlite) {
             log.warn("vector store kind '{s}' requires build with enable_sqlite=true", .{store_kind});
             break :vec_plane;
         } else {
@@ -1301,14 +1228,10 @@ pub fn initRuntime(
                 allocator.destroy(eng);
             }
             instance.memory.deinit();
-            if (cfg.postgres_url) |pu| allocator.free(std.mem.span(pu));
             if (cfg.db_path) |p| allocator.free(std.mem.span(p));
             return null;
         }
     }
-
-    // Free postgres_url after backend creation (backend dupes what it needs)
-    if (cfg.postgres_url) |pu| allocator.free(std.mem.span(pu));
 
     // ── Lifecycle: semantic cache ──
     var sem_cache: ?*semantic_cache.SemanticCache = null;
@@ -1416,10 +1339,6 @@ fn extractSqliteDb(mem: Memory) ?*c.sqlite3 {
     if (std.mem.eql(u8, name_str, "sqlite")) {
         const impl_: *SqliteMemory = @ptrCast(@alignCast(mem.ptr));
         return impl_.db;
-    }
-    if (build_options.enable_memory_lucid and std.mem.eql(u8, name_str, "lucid")) {
-        const impl_: *LucidMemory = @ptrCast(@alignCast(mem.ptr));
-        return impl_.local.db;
     }
     return null;
 }
@@ -2271,17 +2190,18 @@ test "initRuntime durable_outbox uses max of embed/vector retry config" {
     try std.testing.expectEqualStrings("durable_outbox", rt.resolved.vector_sync_mode);
 }
 
-test "initRuntime resolves best_effort vector sync when outbox backend unavailable" {
+test "initRuntime resolves best_effort vector sync when vector plane unavailable" {
     try requireBackendEnabledForTests("none");
 
+    // Regression: qdrant store was removed in minimal-claw phase 6b; the
+    // degrade path is now exercised via sqlite_shared on a non-sqlite primary.
     var rt = initRuntime(std.testing.allocator, &.{
         .backend = "none",
         .search = .{
             .provider = "openai",
             .query = .{ .hybrid = .{ .enabled = true } },
             .store = .{
-                .kind = "qdrant",
-                .qdrant_url = "http://127.0.0.1:6333",
+                .kind = "sqlite_shared",
             },
             .sync = .{
                 .mode = "durable_outbox",
@@ -2290,12 +2210,12 @@ test "initRuntime resolves best_effort vector sync when outbox backend unavailab
     }, "/tmp") orelse return error.TestUnexpectedResult;
     defer rt.deinit();
 
-    try std.testing.expect(rt._vector_store != null);
+    try std.testing.expect(rt._vector_store == null);
     try std.testing.expect(rt._outbox == null);
     try std.testing.expectEqualStrings("best_effort", rt.resolved.vector_sync_mode);
 }
 
-test "initRuntime fail_fast returns null when durable outbox is unavailable" {
+test "initRuntime fail_fast returns null when vector plane unavailable" {
     try requireBackendEnabledForTests("none");
 
     const rt = initRuntime(std.testing.allocator, &.{
@@ -2304,8 +2224,7 @@ test "initRuntime fail_fast returns null when durable outbox is unavailable" {
             .provider = "openai",
             .query = .{ .hybrid = .{ .enabled = true } },
             .store = .{
-                .kind = "qdrant",
-                .qdrant_url = "http://127.0.0.1:6333",
+                .kind = "sqlite_shared",
             },
             .sync = .{
                 .mode = "durable_outbox",
@@ -2556,11 +2475,6 @@ test {
     _ = markdown;
     _ = none;
     _ = memory_lru;
-    _ = lucid;
-    _ = postgres;
-    _ = redis;
-    _ = lancedb;
-    _ = clickhouse;
     _ = registry;
     _ = @import("engines/contract_test.zig");
 
@@ -2578,12 +2492,7 @@ test {
     _ = vector;
     _ = vector_store;
     _ = embeddings;
-    _ = embeddings_gemini;
-    _ = embeddings_voyage;
-    _ = embeddings_ollama;
     _ = provider_router;
-    _ = store_qdrant;
-    _ = store_pgvector;
     _ = circuit_breaker;
     _ = outbox;
     _ = chunker;

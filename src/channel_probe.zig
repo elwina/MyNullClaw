@@ -1,13 +1,12 @@
 /// --probe-channel-health subcommand: validate channel credentials.
 ///
-/// Usage: nullclaw --probe-channel-health --channel telegram --account default [--timeout-secs 10]
+/// Usage: nullclaw --probe-channel-health --channel qq --account default [--timeout-secs 10]
 ///
 /// Returns JSON to stdout:
-///   {"channel":"telegram","account":"default","live_ok":false,"reason":"missing_bot_token"}
+///   {"channel":"qq","account":"default","live_ok":false,"reason":"missing_bot_token"}
 const std = @import("std");
 const std_compat = @import("compat");
 const config_mod = @import("config.zig");
-const config_types = @import("config_types.zig");
 const channel_catalog = @import("channel_catalog.zig");
 const http_util = @import("http_util.zig");
 
@@ -141,38 +140,10 @@ fn nonEmptyString(obj: std.json.ObjectMap, key: []const u8) ?[]const u8 {
     return trimmed;
 }
 
-fn optionalString(obj: std.json.ObjectMap, key: []const u8) ?[]const u8 {
-    const value = obj.get(key) orelse return null;
-    if (value != .string) return null;
-    const trimmed = trimWhitespace(value.string);
-    if (trimmed.len == 0) return null;
-    return trimmed;
-}
-
 fn boolOrDefault(obj: std.json.ObjectMap, key: []const u8, fallback: bool) bool {
     const value = obj.get(key) orelse return fallback;
     if (value == .bool) return value.bool;
     return fallback;
-}
-
-fn u32OrDefault(obj: std.json.ObjectMap, key: []const u8, fallback: u32) u32 {
-    const value = obj.get(key) orelse return fallback;
-    if (value == .integer and value.integer >= 0 and value.integer <= std.math.maxInt(u32)) {
-        return @intCast(value.integer);
-    }
-    return fallback;
-}
-
-fn trimTrailingSlash(value: []const u8) []const u8 {
-    var out = value;
-    while (out.len > 1 and out[out.len - 1] == '/') {
-        out = out[0 .. out.len - 1];
-    }
-    return out;
-}
-
-fn matrixApiBase(cfg: std.json.ObjectMap, homeserver: []const u8) []const u8 {
-    return trimTrailingSlash(optionalString(cfg, "pantalaimon_proxy_url") orelse homeserver);
 }
 
 fn timeoutString(buf: []u8, timeout_secs: u64) []const u8 {
@@ -224,423 +195,9 @@ fn extractJsonStringFieldOwned(allocator: std.mem.Allocator, response: []const u
     return allocator.dupe(u8, value) catch null;
 }
 
-fn oneBotResponseLooksHealthy(allocator: std.mem.Allocator, response: []const u8) bool {
-    const parsed = std.json.parseFromSlice(std.json.Value, allocator, response, .{}) catch return false;
-    defer parsed.deinit();
-    if (parsed.value != .object) return false;
-
-    var has_health_marker = false;
-
-    if (parsed.value.object.get("retcode")) |retcode| {
-        has_health_marker = true;
-        const value: i64 = switch (retcode) {
-            .integer => retcode.integer,
-            .number_string => std.fmt.parseInt(i64, retcode.number_string, 10) catch return false,
-            else => return false,
-        };
-        if (value != 0) return false;
-    }
-
-    if (parsed.value.object.get("status")) |status| {
-        has_health_marker = true;
-        if (status != .string) return false;
-        if (!std.ascii.eqlIgnoreCase(trimWhitespace(status.string), "ok")) return false;
-    }
-
-    if (!has_health_marker) {
-        // Some adapters return only {"data":{...}} for get_login_info.
-        if (parsed.value.object.get("data")) |data| {
-            if (data == .object and data.object.count() > 0) return true;
-        }
-        if (parsed.value.object.get("user_id")) |uid| {
-            if (uid == .string and trimWhitespace(uid.string).len > 0) return true;
-            if (uid == .integer and uid.integer > 0) return true;
-            if (uid == .number_string) {
-                _ = std.fmt.parseInt(i64, uid.number_string, 10) catch return false;
-                return true;
-            }
-        }
-        return false;
-    }
-
-    return true;
-}
-
 fn timeoutSeconds(timeout_secs: u64) i64 {
     const effective_secs = if (timeout_secs == 0) 10 else timeout_secs;
     return if (effective_secs >= std.math.maxInt(i64)) std.math.maxInt(i64) else @intCast(effective_secs);
-}
-
-fn tcpReachableWithTimeout(allocator: std.mem.Allocator, host: []const u8, port: u16, timeout_secs: u64) !void {
-    const addresses = try std_compat.net.getAddressList(allocator, host, port);
-    defer addresses.deinit();
-    if (addresses.addrs.len == 0) return error.DnsResolutionFailed;
-
-    const timeout: std.Io.Timeout = .{ .duration = .{
-        .raw = std.Io.Duration.fromSeconds(timeoutSeconds(timeout_secs)),
-        .clock = .awake,
-    } };
-
-    for (addresses.addrs) |addr| {
-        const current = addr.toCurrent();
-        const stream = current.connect(std_compat.io(), .{
-            .mode = .stream,
-            .timeout = timeout,
-        }) catch continue;
-        stream.close(std_compat.io());
-        return;
-    }
-
-    return error.ConnectFailed;
-}
-
-fn allocOneBotApiBase(allocator: std.mem.Allocator, raw_url: []const u8) ![]u8 {
-    const trimmed = trimTrailingSlash(trimWhitespace(raw_url));
-    if (std.mem.startsWith(u8, trimmed, "ws://")) {
-        return std.fmt.allocPrint(allocator, "http://{s}", .{trimmed["ws://".len..]});
-    }
-    if (std.mem.startsWith(u8, trimmed, "wss://")) {
-        return std.fmt.allocPrint(allocator, "https://{s}", .{trimmed["wss://".len..]});
-    }
-    return allocator.dupe(u8, trimmed);
-}
-
-fn probeTelegram(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const token = nonEmptyString(cfg, "bot_token") orelse return fail(channel, account, "missing_bot_token");
-    const proxy = optionalString(cfg, "proxy");
-
-    var url_buf: [1024]u8 = undefined;
-    const url = std.fmt.bufPrint(&url_buf, "https://api.telegram.org/bot{s}/getMe", .{token}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-
-    var timeout_buf: [32]u8 = undefined;
-    const timeout = timeoutString(&timeout_buf, timeout_secs);
-
-    const resp = http_util.curlPostWithProxy(allocator, url, "{}", &.{}, proxy, timeout) catch |err| {
-        return fail(channel, account, classifyProbeError(err));
-    };
-    defer allocator.free(resp);
-
-    if (std.mem.indexOf(u8, resp, "\"ok\":true") == null) {
-        return fail(channel, account, "invalid_bot_token");
-    }
-    return ok(channel, account);
-}
-
-fn probeDiscord(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const token = nonEmptyString(cfg, "token") orelse return fail(channel, account, "missing_token");
-
-    var header_buf: [1024]u8 = undefined;
-    const auth_header = std.fmt.bufPrint(&header_buf, "Authorization: Bot {s}", .{token}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-
-    var timeout_buf: [32]u8 = undefined;
-    const timeout = timeoutString(&timeout_buf, timeout_secs);
-
-    const resp = http_util.curlGet(allocator, "https://discord.com/api/v10/users/@me", &.{auth_header}, timeout) catch |err| {
-        return fail(channel, account, classifyProbeError(err));
-    };
-    defer allocator.free(resp);
-
-    if (std.mem.indexOf(u8, resp, "\"id\"") == null) {
-        return fail(channel, account, "invalid_token");
-    }
-    return ok(channel, account);
-}
-
-fn probeSlack(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const token = nonEmptyString(cfg, "bot_token") orelse return fail(channel, account, "missing_bot_token");
-
-    var header_buf: [1024]u8 = undefined;
-    const auth_header = std.fmt.bufPrint(&header_buf, "Authorization: Bearer {s}", .{token}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-
-    var timeout_buf: [32]u8 = undefined;
-    const timeout = timeoutString(&timeout_buf, timeout_secs);
-
-    const resp = http_util.curlGet(allocator, "https://slack.com/api/auth.test", &.{auth_header}, timeout) catch |err| {
-        return fail(channel, account, classifyProbeError(err));
-    };
-    defer allocator.free(resp);
-
-    if (std.mem.indexOf(u8, resp, "\"ok\":true") == null) {
-        return fail(channel, account, "invalid_bot_token");
-    }
-    return ok(channel, account);
-}
-
-fn probeMatrix(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const homeserver = nonEmptyString(cfg, "homeserver") orelse return fail(channel, account, "missing_homeserver");
-    _ = nonEmptyString(cfg, "room_id") orelse return fail(channel, account, "missing_room_id");
-    const access_token = nonEmptyString(cfg, "access_token") orelse return fail(channel, account, "missing_access_token");
-
-    const base = matrixApiBase(cfg, homeserver);
-    const url = std.fmt.allocPrint(allocator, "{s}/_matrix/client/v3/account/whoami", .{base}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-    defer allocator.free(url);
-
-    var header_buf: [2048]u8 = undefined;
-    const auth_header = std.fmt.bufPrint(&header_buf, "Authorization: Bearer {s}", .{access_token}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-
-    var timeout_buf: [32]u8 = undefined;
-    const timeout = timeoutString(&timeout_buf, timeout_secs);
-
-    const resp = http_util.curlGet(allocator, url, &.{auth_header}, timeout) catch |err| {
-        return fail(channel, account, classifyProbeError(err));
-    };
-    defer allocator.free(resp);
-
-    if (std.mem.indexOf(u8, resp, "\"user_id\"") == null) {
-        return fail(channel, account, "auth_check_failed");
-    }
-    return ok(channel, account);
-}
-
-fn probeMattermost(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const base_url = nonEmptyString(cfg, "base_url") orelse return fail(channel, account, "missing_base_url");
-    const bot_token = nonEmptyString(cfg, "bot_token") orelse return fail(channel, account, "missing_bot_token");
-
-    const base = trimTrailingSlash(base_url);
-    const url = std.fmt.allocPrint(allocator, "{s}/api/v4/users/me", .{base}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-    defer allocator.free(url);
-
-    var header_buf: [2048]u8 = undefined;
-    const auth_header = std.fmt.bufPrint(&header_buf, "Authorization: Bearer {s}", .{bot_token}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-
-    var timeout_buf: [32]u8 = undefined;
-    const timeout = timeoutString(&timeout_buf, timeout_secs);
-
-    const resp = http_util.curlGet(allocator, url, &.{auth_header}, timeout) catch |err| {
-        return fail(channel, account, classifyProbeError(err));
-    };
-    defer allocator.free(resp);
-
-    if (std.mem.indexOf(u8, resp, "\"id\"") == null) {
-        return fail(channel, account, "auth_check_failed");
-    }
-    return ok(channel, account);
-}
-
-fn probeSignal(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const http_url = nonEmptyString(cfg, "http_url") orelse return fail(channel, account, "missing_http_url");
-    _ = nonEmptyString(cfg, "account") orelse return fail(channel, account, "missing_account");
-
-    const base = trimTrailingSlash(http_url);
-    const url_rest = std.fmt.allocPrint(allocator, "{s}/v1/health", .{base}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-    defer allocator.free(url_rest);
-
-    const url_rpc = std.fmt.allocPrint(allocator, "{s}/api/v1/check", .{base}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-    defer allocator.free(url_rpc);
-
-    var timeout_buf: [32]u8 = undefined;
-    const timeout = timeoutString(&timeout_buf, timeout_secs);
-
-    const rest_probe = http_util.curlGet(allocator, url_rest, &.{}, timeout);
-    if (rest_probe) |resp| {
-        allocator.free(resp);
-        return ok(channel, account);
-    } else |_| {}
-
-    const rpc_probe = http_util.curlGet(allocator, url_rpc, &.{}, timeout);
-    if (rpc_probe) |resp| {
-        allocator.free(resp);
-        return ok(channel, account);
-    } else |err| {
-        return fail(channel, account, classifyProbeError(err));
-    }
-}
-
-fn probeLine(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const access_token = nonEmptyString(cfg, "access_token") orelse return fail(channel, account, "missing_access_token");
-    _ = nonEmptyString(cfg, "channel_secret") orelse return fail(channel, account, "missing_channel_secret");
-
-    var header_buf: [2048]u8 = undefined;
-    const auth_header = std.fmt.bufPrint(&header_buf, "Authorization: Bearer {s}", .{access_token}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-
-    var timeout_buf: [32]u8 = undefined;
-    const timeout = timeoutString(&timeout_buf, timeout_secs);
-
-    const resp = http_util.curlGet(allocator, "https://api.line.me/v2/bot/info", &.{auth_header}, timeout) catch |err| {
-        return fail(channel, account, classifyProbeError(err));
-    };
-    defer allocator.free(resp);
-
-    if (std.mem.indexOf(u8, resp, "\"userId\"") == null and std.mem.indexOf(u8, resp, "\"displayName\"") == null) {
-        return fail(channel, account, "auth_check_failed");
-    }
-    return ok(channel, account);
-}
-
-fn probeWhatsApp(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const access_token = nonEmptyString(cfg, "access_token") orelse return fail(channel, account, "missing_access_token");
-    const phone_number_id = nonEmptyString(cfg, "phone_number_id") orelse return fail(channel, account, "missing_phone_number_id");
-    _ = nonEmptyString(cfg, "verify_token") orelse return fail(channel, account, "missing_verify_token");
-
-    var url_buf: [512]u8 = undefined;
-    const url = std.fmt.bufPrint(&url_buf, "https://graph.facebook.com/v18.0/{s}?fields=id", .{phone_number_id}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-
-    var header_buf: [2048]u8 = undefined;
-    const auth_header = std.fmt.bufPrint(&header_buf, "Authorization: Bearer {s}", .{access_token}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-
-    var timeout_buf: [32]u8 = undefined;
-    const timeout = timeoutString(&timeout_buf, timeout_secs);
-
-    const resp = http_util.curlGet(allocator, url, &.{auth_header}, timeout) catch |err| {
-        return fail(channel, account, classifyProbeError(err));
-    };
-    defer allocator.free(resp);
-
-    if (!responseHasNonEmptyStringField(allocator, resp, "id")) {
-        return fail(channel, account, "invalid_access_token_or_phone_number_id");
-    }
-    return ok(channel, account);
-}
-
-fn probeLark(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const app_id = nonEmptyString(cfg, "app_id") orelse return fail(channel, account, "missing_app_id");
-    const app_secret = nonEmptyString(cfg, "app_secret") orelse return fail(channel, account, "missing_app_secret");
-
-    const use_feishu = boolOrDefault(cfg, "use_feishu", false);
-    const base = if (use_feishu) "https://open.feishu.cn/open-apis" else "https://open.larksuite.com/open-apis";
-
-    var url_buf: [512]u8 = undefined;
-    const url = std.fmt.bufPrint(&url_buf, "{s}/auth/v3/tenant_access_token/internal", .{base}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-
-    var body_buf: [2048]u8 = undefined;
-    const body = std.fmt.bufPrint(&body_buf, "{{\"app_id\":{f},\"app_secret\":{f}}}", .{
-        std.json.fmt(app_id, .{}),
-        std.json.fmt(app_secret, .{}),
-    }) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-
-    var timeout_buf: [32]u8 = undefined;
-    const timeout = timeoutString(&timeout_buf, timeout_secs);
-
-    const resp = http_util.curlPostWithProxy(allocator, url, body, &.{}, null, timeout) catch |err| {
-        return fail(channel, account, classifyProbeError(err));
-    };
-    defer allocator.free(resp);
-
-    if (!responseHasNonEmptyStringField(allocator, resp, "tenant_access_token")) {
-        return fail(channel, account, "invalid_app_credentials");
-    }
-    return ok(channel, account);
-}
-
-fn probeDingTalk(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const client_id = nonEmptyString(cfg, "client_id") orelse return fail(channel, account, "missing_client_id");
-    const client_secret = nonEmptyString(cfg, "client_secret") orelse return fail(channel, account, "missing_client_secret");
-
-    var body_buf: [2048]u8 = undefined;
-    const body = std.fmt.bufPrint(&body_buf, "{{\"appKey\":{f},\"appSecret\":{f}}}", .{
-        std.json.fmt(client_id, .{}),
-        std.json.fmt(client_secret, .{}),
-    }) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-
-    var timeout_buf: [32]u8 = undefined;
-    const timeout = timeoutString(&timeout_buf, timeout_secs);
-
-    const resp = http_util.curlPostWithProxy(
-        allocator,
-        "https://api.dingtalk.com/v1.0/oauth2/accessToken",
-        body,
-        &.{},
-        null,
-        timeout,
-    ) catch |err| {
-        return fail(channel, account, classifyProbeError(err));
-    };
-    defer allocator.free(resp);
-
-    if (!responseHasNonEmptyStringField(allocator, resp, "accessToken")) {
-        return fail(channel, account, "invalid_client_credentials");
-    }
-    return ok(channel, account);
 }
 
 fn probeQQ(
@@ -704,222 +261,15 @@ fn probeQQ(
     return ok(channel, account);
 }
 
-fn probeOneBot(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const endpoint = nonEmptyString(cfg, "url") orelse return fail(channel, account, "missing_url");
-
-    const api_base = allocOneBotApiBase(allocator, endpoint) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-    defer allocator.free(api_base);
-
-    const url = std.fmt.allocPrint(allocator, "{s}/get_login_info", .{api_base}) catch {
-        return fail(channel, account, "probe_setup_failed");
-    };
-    defer allocator.free(url);
-
-    var headers: [1][]const u8 = undefined;
-    var headers_slice: []const []const u8 = &.{};
-    var auth_buf: [2048]u8 = undefined;
-    if (optionalString(cfg, "access_token")) |token| {
-        const auth_header = std.fmt.bufPrint(&auth_buf, "Authorization: Bearer {s}", .{token}) catch {
-            return fail(channel, account, "probe_setup_failed");
-        };
-        headers[0] = auth_header;
-        headers_slice = headers[0..1];
-    }
-
-    var timeout_buf: [32]u8 = undefined;
-    const timeout = timeoutString(&timeout_buf, timeout_secs);
-
-    const resp = http_util.curlPostWithProxy(
-        allocator,
-        url,
-        "{\"action\":\"get_login_info\",\"params\":{}}",
-        headers_slice,
-        null,
-        timeout,
-    ) catch |err| {
-        return fail(channel, account, classifyProbeError(err));
-    };
-    defer allocator.free(resp);
-
-    if (!oneBotResponseLooksHealthy(allocator, resp)) {
-        return fail(channel, account, "invalid_onebot_endpoint_or_token");
-    }
-    return ok(channel, account);
-}
-
-fn probeIrc(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const host = nonEmptyString(cfg, "host") orelse return fail(channel, account, "missing_host");
-    _ = nonEmptyString(cfg, "nick") orelse return fail(channel, account, "missing_nick");
-
-    const port_raw = u32OrDefault(cfg, "port", 6697);
-    if (port_raw == 0 or port_raw > std.math.maxInt(u16)) {
-        return fail(channel, account, "invalid_port");
-    }
-    const port: u16 = @intCast(port_raw);
-
-    tcpReachableWithTimeout(allocator, host, port, timeout_secs) catch |err| {
-        return fail(channel, account, switch (err) {
-            error.DnsResolutionFailed => "dns_resolve_failed",
-            error.ConnectFailed => "network_error",
-            else => classifyProbeError(err),
-        });
-    };
-    return ok(channel, account);
-}
-
-fn probeEmail(
-    allocator: std.mem.Allocator,
-    channel: []const u8,
-    account: []const u8,
-    cfg: std.json.ObjectMap,
-    timeout_secs: u64,
-) ProbeResult {
-    const smtp_host = nonEmptyString(cfg, "smtp_host") orelse return fail(channel, account, "missing_smtp_host");
-    _ = nonEmptyString(cfg, "username") orelse return fail(channel, account, "missing_username");
-    _ = nonEmptyString(cfg, "password") orelse return fail(channel, account, "missing_password");
-    _ = nonEmptyString(cfg, "from_address") orelse return fail(channel, account, "missing_from_address");
-
-    const smtp_port_raw = u32OrDefault(cfg, "smtp_port", 587);
-    if (smtp_port_raw == 0 or smtp_port_raw > std.math.maxInt(u16)) {
-        return fail(channel, account, "invalid_smtp_port");
-    }
-    const smtp_port: u16 = @intCast(smtp_port_raw);
-
-    tcpReachableWithTimeout(allocator, smtp_host, smtp_port, timeout_secs) catch |err| {
-        return fail(channel, account, switch (err) {
-            error.DnsResolutionFailed => "dns_resolve_failed",
-            error.ConnectFailed => "network_error",
-            else => classifyProbeError(err),
-        });
-    };
-    return ok(channel, account);
-}
-
-fn validateWebConfig(channel: []const u8, account: []const u8, cfg: std.json.ObjectMap) ProbeResult {
-    const transport = optionalString(cfg, "transport") orelse config_types.WebConfig.DEFAULT_TRANSPORT;
-    if (!config_types.WebConfig.isValidTransport(transport)) {
-        return fail(channel, account, "invalid_web_transport");
-    }
-
-    const message_auth_mode = optionalString(cfg, "message_auth_mode") orelse config_types.WebConfig.DEFAULT_MESSAGE_AUTH_MODE;
-    if (!config_types.WebConfig.isValidMessageAuthMode(message_auth_mode)) {
-        return fail(channel, account, "invalid_web_message_auth_mode");
-    }
-
-    if (optionalString(cfg, "auth_token")) |token| {
-        if (!config_types.WebConfig.isValidAuthToken(token)) {
-            return fail(channel, account, "invalid_web_auth_token");
-        }
-    }
-    if (optionalString(cfg, "relay_token")) |token| {
-        if (!config_types.WebConfig.isValidAuthToken(token)) {
-            return fail(channel, account, "invalid_web_relay_token");
-        }
-    }
-
-    if (config_types.WebConfig.isRelayTransport(transport)) {
-        const relay_url = nonEmptyString(cfg, "relay_url") orelse return fail(channel, account, "missing_relay_url");
-        if (!config_types.WebConfig.isValidRelayUrl(relay_url)) {
-            return fail(channel, account, "invalid_relay_url");
-        }
-        const relay_agent_id = optionalString(cfg, "relay_agent_id") orelse "default";
-        if (!config_types.WebConfig.isValidRelayAgentId(relay_agent_id)) {
-            return fail(channel, account, "invalid_relay_agent_id");
-        }
-
-        const relay_pairing_ttl = u32OrDefault(cfg, "relay_pairing_code_ttl_secs", 300);
-        if (!config_types.WebConfig.isValidRelayPairingCodeTtl(relay_pairing_ttl)) {
-            return fail(channel, account, "invalid_relay_pairing_ttl");
-        }
-
-        const relay_ui_ttl = u32OrDefault(cfg, "relay_ui_token_ttl_secs", 86_400);
-        if (!config_types.WebConfig.isValidRelayUiTokenTtl(relay_ui_ttl)) {
-            return fail(channel, account, "invalid_relay_ui_ttl");
-        }
-
-        const relay_token_ttl = u32OrDefault(cfg, "relay_token_ttl_secs", 2_592_000);
-        if (!config_types.WebConfig.isValidRelayTokenTtl(relay_token_ttl)) {
-            return fail(channel, account, "invalid_relay_token_ttl");
-        }
-    } else {
-        const path = optionalString(cfg, "path") orelse config_types.WebConfig.DEFAULT_PATH;
-        if (!config_types.WebConfig.isPathWellFormed(path)) {
-            return fail(channel, account, "invalid_web_path");
-        }
-        if (config_types.WebConfig.isTokenMessageAuthMode(message_auth_mode)) {
-            if (!config_types.WebConfig.isValidTransport(transport) or config_types.WebConfig.isRelayTransport(transport)) {
-                return fail(channel, account, "invalid_web_message_auth_transport");
-            }
-        }
-    }
-
-    return ok(channel, account);
-}
-
 fn validateConfigOnlyChannel(channel: []const u8, account: []const u8, cfg: std.json.ObjectMap) ProbeResult {
-    if (std.mem.eql(u8, channel, "whatsapp")) {
-        _ = nonEmptyString(cfg, "access_token") orelse return fail(channel, account, "missing_access_token");
-        _ = nonEmptyString(cfg, "phone_number_id") orelse return fail(channel, account, "missing_phone_number_id");
-        _ = nonEmptyString(cfg, "verify_token") orelse return fail(channel, account, "missing_verify_token");
-        return ok(channel, account);
-    }
-    if (std.mem.eql(u8, channel, "irc")) {
-        _ = nonEmptyString(cfg, "host") orelse return fail(channel, account, "missing_host");
-        _ = nonEmptyString(cfg, "nick") orelse return fail(channel, account, "missing_nick");
-        return ok(channel, account);
-    }
-    if (std.mem.eql(u8, channel, "lark")) {
-        _ = nonEmptyString(cfg, "app_id") orelse return fail(channel, account, "missing_app_id");
-        _ = nonEmptyString(cfg, "app_secret") orelse return fail(channel, account, "missing_app_secret");
-        return ok(channel, account);
-    }
-    if (std.mem.eql(u8, channel, "dingtalk")) {
-        _ = nonEmptyString(cfg, "client_id") orelse return fail(channel, account, "missing_client_id");
-        _ = nonEmptyString(cfg, "client_secret") orelse return fail(channel, account, "missing_client_secret");
-        return ok(channel, account);
-    }
-    if (std.mem.eql(u8, channel, "email")) {
-        _ = nonEmptyString(cfg, "smtp_host") orelse return fail(channel, account, "missing_smtp_host");
-        _ = nonEmptyString(cfg, "username") orelse return fail(channel, account, "missing_username");
-        _ = nonEmptyString(cfg, "password") orelse return fail(channel, account, "missing_password");
-        _ = nonEmptyString(cfg, "from_address") orelse return fail(channel, account, "missing_from_address");
-        return ok(channel, account);
-    }
     if (std.mem.eql(u8, channel, "qq")) {
         _ = nonEmptyString(cfg, "app_id") orelse return fail(channel, account, "missing_app_id");
         _ = nonEmptyString(cfg, "app_secret") orelse return fail(channel, account, "missing_app_secret");
         _ = nonEmptyString(cfg, "bot_token") orelse return fail(channel, account, "missing_bot_token");
         return ok(channel, account);
     }
-    if (std.mem.eql(u8, channel, "onebot")) {
-        _ = nonEmptyString(cfg, "url") orelse return fail(channel, account, "missing_url");
-        return ok(channel, account);
-    }
-    if (std.mem.eql(u8, channel, "nostr")) {
-        _ = nonEmptyString(cfg, "private_key") orelse return fail(channel, account, "missing_private_key");
-        _ = nonEmptyString(cfg, "owner_pubkey") orelse return fail(channel, account, "missing_owner_pubkey");
-        return ok(channel, account);
-    }
-    if (std.mem.eql(u8, channel, "maixcam")) {
-        _ = nonEmptyString(cfg, "host") orelse return fail(channel, account, "missing_host");
-        return ok(channel, account);
-    }
 
-    // imessage, webhook and any future channels default to config-only success.
+    // webhook and any future channels default to config-only success.
     return ok(channel, account);
 }
 
@@ -946,52 +296,9 @@ fn probeChannel(
 
     const account_obj = resolveChannelAccountObject(channels_obj, channel, account) orelse return fail(channel, account, "account_not_found");
 
-    if (std.mem.eql(u8, channel, "telegram")) {
-        return probeTelegram(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "discord")) {
-        return probeDiscord(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "slack")) {
-        return probeSlack(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "matrix")) {
-        return probeMatrix(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "mattermost")) {
-        return probeMattermost(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "signal")) {
-        return probeSignal(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "line")) {
-        return probeLine(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "whatsapp")) {
-        return probeWhatsApp(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "lark")) {
-        return probeLark(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "dingtalk")) {
-        return probeDingTalk(allocator, channel, account, account_obj, timeout_secs);
-    }
     if (std.mem.eql(u8, channel, "qq")) {
         return probeQQ(allocator, channel, account, account_obj, timeout_secs);
     }
-    if (std.mem.eql(u8, channel, "onebot")) {
-        return probeOneBot(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "irc")) {
-        return probeIrc(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "email")) {
-        return probeEmail(allocator, channel, account, account_obj, timeout_secs);
-    }
-    if (std.mem.eql(u8, channel, "web")) {
-        return validateWebConfig(channel, account, account_obj);
-    }
-
     return validateConfigOnlyChannel(channel, account, account_obj);
 }
 
@@ -1087,8 +394,7 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !void {
 }
 
 test "channelSupportsAccounts differentiates account models" {
-    try std.testing.expect(channelSupportsAccounts("telegram"));
-    try std.testing.expect(channelSupportsAccounts("web"));
+    try std.testing.expect(channelSupportsAccounts("qq"));
     try std.testing.expect(!channelSupportsAccounts("webhook"));
     try std.testing.expect(!channelSupportsAccounts("cli"));
 }
@@ -1105,9 +411,9 @@ test "resolveChannelAccountObject handles canonical accounts wrapper" {
     const payload =
         \\{
         \\  "channels": {
-        \\    "telegram": {
+        \\    "qq": {
         \\      "accounts": {
-        \\        "default": { "bot_token": "a" }
+        \\        "default": { "app_id": "a" }
         \\      }
         \\    }
         \\  }
@@ -1118,9 +424,9 @@ test "resolveChannelAccountObject handles canonical accounts wrapper" {
     defer parsed.deinit();
 
     const channels_obj = parsed.value.object.get("channels").?.object;
-    const account_obj = resolveChannelAccountObject(channels_obj, "telegram", "default");
+    const account_obj = resolveChannelAccountObject(channels_obj, "qq", "default");
     try std.testing.expect(account_obj != null);
-    try std.testing.expectEqualStrings("a", account_obj.?.get("bot_token").?.string);
+    try std.testing.expectEqualStrings("a", account_obj.?.get("app_id").?.string);
 }
 
 test "resolveChannelAccountObject handles wizard account map" {
@@ -1128,8 +434,8 @@ test "resolveChannelAccountObject handles wizard account map" {
     const payload =
         \\{
         \\  "channels": {
-        \\    "telegram": {
-        \\      "default": { "bot_token": "a" }
+        \\    "qq": {
+        \\      "default": { "app_id": "a" }
         \\    }
         \\  }
         \\}
@@ -1139,9 +445,9 @@ test "resolveChannelAccountObject handles wizard account map" {
     defer parsed.deinit();
 
     const channels_obj = parsed.value.object.get("channels").?.object;
-    const account_obj = resolveChannelAccountObject(channels_obj, "telegram", "default");
+    const account_obj = resolveChannelAccountObject(channels_obj, "qq", "default");
     try std.testing.expect(account_obj != null);
-    try std.testing.expectEqualStrings("a", account_obj.?.get("bot_token").?.string);
+    try std.testing.expectEqualStrings("a", account_obj.?.get("app_id").?.string);
 }
 
 test "resolveChannelAccountObject handles single-account wizard shape" {
@@ -1163,46 +469,4 @@ test "resolveChannelAccountObject handles single-account wizard shape" {
     const account_obj = resolveChannelAccountObject(channels_obj, "webhook", "webhook");
     try std.testing.expect(account_obj != null);
     try std.testing.expectEqualStrings("s", account_obj.?.get("secret").?.string);
-}
-
-test "allocOneBotApiBase normalizes websocket schemes" {
-    const allocator = std.testing.allocator;
-
-    const ws_base = try allocOneBotApiBase(allocator, "ws://127.0.0.1:6700");
-    defer allocator.free(ws_base);
-    try std.testing.expectEqualStrings("http://127.0.0.1:6700", ws_base);
-
-    const wss_base = try allocOneBotApiBase(allocator, "wss://onebot.example/ws");
-    defer allocator.free(wss_base);
-    try std.testing.expectEqualStrings("https://onebot.example/ws", wss_base);
-}
-
-test "matrixApiBase uses pantalaimon proxy when configured" {
-    const allocator = std.testing.allocator;
-    const payload =
-        \\{
-        \\  "homeserver": "https://matrix.example/",
-        \\  "pantalaimon_proxy_url": "http://127.0.0.1:8008/"
-        \\}
-    ;
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, payload, .{ .allocate = .alloc_always });
-    defer parsed.deinit();
-
-    // Regression: Matrix channel health probes must route through Pantalaimon
-    // instead of bypassing E2EE via the homeserver URL.
-    try std.testing.expectEqualStrings(
-        "http://127.0.0.1:8008",
-        matrixApiBase(parsed.value.object, "https://matrix.example/"),
-    );
-}
-
-test "oneBotResponseLooksHealthy validates retcode and status" {
-    const allocator = std.testing.allocator;
-
-    const ok_payload = "{\"status\":\"ok\",\"retcode\":0,\"data\":{\"user_id\":1}}";
-    try std.testing.expect(oneBotResponseLooksHealthy(allocator, ok_payload));
-
-    const bad_payload = "{\"status\":\"failed\",\"retcode\":1400}";
-    try std.testing.expect(!oneBotResponseLooksHealthy(allocator, bad_payload));
 }

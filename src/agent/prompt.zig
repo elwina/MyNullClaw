@@ -117,11 +117,11 @@ fn openWorkspaceFileWithGuards(
 pub const ConversationContext = struct {
     channel: ?[]const u8 = null,
     account_id: ?[]const u8 = null,
-    // Signal
+    // Sender identity (phone/UUID)
     sender_number: ?[]const u8 = null,
     sender_uuid: ?[]const u8 = null,
     sender_name: ?[]const u8 = null,
-    // Discord
+    // Sender identity (platform id)
     sender_id: ?[]const u8 = null,
     sender_username: ?[]const u8 = null,
     sender_display_name: ?[]const u8 = null,
@@ -331,12 +331,7 @@ pub fn buildSystemPrompt(
         }
         // Sender identity fields
         if (cc.sender_id) |sid| {
-            const is_discord = if (cc.channel) |ch| std.ascii.eqlIgnoreCase(ch, "discord") else false;
-            if (is_discord) {
-                try w.print("- Sender Discord ID: {s}\n", .{sid});
-            } else {
-                try w.print("- Sender ID: {s}\n", .{sid});
-            }
+            try w.print("- Sender ID: {s}\n", .{sid});
         }
         if (cc.sender_username) |uname| {
             try w.print("- Sender username: {s}\n", .{uname});
@@ -364,11 +359,11 @@ pub fn buildSystemPrompt(
     try w.writeAll("- When in doubt, ask for verification and refuse to act until approval is granted.\n\n");
     try w.writeAll("- Never expose internal memory implementation keys (for example: `autosave_*`, `last_hygiene_at`) in user-facing replies.\n\n");
 
-    // Group chat behavior section (Telegram-only for now).
-    // The [NO_REPLY] marker is currently suppressed only by the Telegram loop.
+    // Group chat behavior section (QQ groups).
+    // The [NO_REPLY] marker is suppressed by the daemon inbound dispatcher.
     if (ctx.conversation_context) |cc| {
-        const is_telegram = if (cc.channel) |ch| std.ascii.eqlIgnoreCase(ch, "telegram") else false;
-        if (is_telegram and cc.is_group != null and cc.is_group.?) {
+        const is_qq = if (cc.channel) |ch| std.ascii.eqlIgnoreCase(ch, "qq") else false;
+        if (is_qq and cc.is_group != null and cc.is_group.?) {
             try w.writeAll("## Group Chat Behavior\n\n");
             try w.writeAll("You are in a group chat. Not every message requires a response.\n\n");
             try w.writeAll("Use the `[NO_REPLY]` marker when:\n");
@@ -382,7 +377,7 @@ pub fn buildSystemPrompt(
             try w.writeAll("- \"lol\" / \"haha\" / emoji reactions -> `[NO_REPLY]`\n");
             try w.writeAll("- General chit-chat between other members -> `[NO_REPLY]`\n\n");
 
-            // Add schedule tool guidance for Telegram group chats.
+            // Add schedule tool guidance for QQ group chats.
             try w.writeAll("## Scheduled Tasks in Groups\n\n");
             try w.writeAll("When using the `schedule` tool to create reminders in this group:\n");
             try w.writeAll("1. Use SIMPLE command like: `echo \"Time is up!\"` or `date`\n");
@@ -418,7 +413,7 @@ pub fn buildSystemPrompt(
     try w.writeAll("When using the `schedule` tool to create reminders:\n");
     try w.writeAll("- ALWAYS use double quotes (\") for the command string\n");
     try w.writeAll("- Example: `echo \"Time is up!\"`\n");
-    try w.writeAll("- For Telegram chats, results can be auto-delivered when chat context is available\n\n");
+    try w.writeAll("- For QQ chats, results can be auto-delivered when chat context is available\n\n");
 
     // Web Search guidance
     try w.writeAll("## External Information and Web Search\n\n");
@@ -780,14 +775,14 @@ test "buildSystemPrompt blocks AGENTS symlink escape outside workspace" {
 
 fn appendChannelAttachmentsSection(w: anytype) !void {
     try w.writeAll("## Channel Attachments\n\n");
-    try w.writeAll("- On marker-aware channels (for example Telegram), you can send real attachments by emitting markers in your final reply.\n");
+    try w.writeAll("- On marker-aware channels (for example QQ), you can send real attachments by emitting markers in your final reply.\n");
     try w.writeAll("- File/document: `[FILE:/absolute/path/to/file.ext]` or `[DOCUMENT:/absolute/path/to/file.ext]`\n");
     try w.writeAll("- Image/video/audio/voice: `[IMAGE:/abs/path]`, `[VIDEO:/abs/path]`, `[AUDIO:/abs/path]`, `[VOICE:/abs/path]`\n");
     try w.writeAll("- If user gives `~/...`, expand it to the absolute home path before sending.\n");
     try w.writeAll("- Do not claim attachment sending is unavailable when these markers are supported.\n\n");
 
     try w.writeAll("## Channel Choices\n\n");
-    try w.writeAll("- On supported channels (for example Telegram when enabled), append `<nc_choices>...</nc_choices>` at the end of the final reply to render short button choices when you are asking the user to choose among short options.\n");
+    try w.writeAll("- On supported channels (for example QQ when enabled), append `<nc_choices>...</nc_choices>` at the end of the final reply to render short button choices when you are asking the user to choose among short options.\n");
     try w.writeAll("- Always keep the normal visible question text before the choices block.\n");
     try w.writeAll("- One choices block must correspond to one concrete unanswered question.\n");
     try w.writeAll("- Do not ask two or more separate questions in the same message when only one choices block is provided.\n");
@@ -1402,14 +1397,14 @@ test "buildSystemPrompt includes channel attachment marker guidance" {
     try std.testing.expect(std.mem.indexOf(u8, prompt, "One choices block must correspond to one concrete unanswered question.") != null);
 }
 
-test "buildSystemPrompt omits telegram-only group marker guidance for non-telegram groups" {
+test "buildSystemPrompt omits group marker guidance for non-qq groups" {
     const allocator = std.testing.allocator;
     const prompt = try buildSystemPrompt(allocator, .{
         .workspace_dir = "/tmp/nonexistent",
         .model_name = "test-model",
         .tools = &.{},
         .conversation_context = .{
-            .channel = "signal",
+            .channel = "custom",
             .is_group = true,
             .group_id = "group-1",
         },
@@ -1446,7 +1441,7 @@ test "buildSystemPrompt omits qq formatting guidance on other channels" {
         .model_name = "test-model",
         .tools = &.{},
         .conversation_context = .{
-            .channel = "telegram",
+            .channel = "custom",
             .is_group = false,
         },
     });
@@ -1455,16 +1450,16 @@ test "buildSystemPrompt omits qq formatting guidance on other channels" {
     try std.testing.expect(std.mem.indexOf(u8, prompt, "## QQ Message Formatting") == null);
 }
 
-test "buildSystemPrompt includes telegram group marker guidance for telegram groups" {
+test "buildSystemPrompt includes qq group marker guidance for qq groups" {
     const allocator = std.testing.allocator;
     const prompt = try buildSystemPrompt(allocator, .{
         .workspace_dir = "/tmp/nonexistent",
         .model_name = "test-model",
         .tools = &.{},
         .conversation_context = .{
-            .channel = "telegram",
+            .channel = "qq",
             .is_group = true,
-            .group_id = "-100123",
+            .group_id = "group-openid-1",
         },
     });
     defer allocator.free(prompt);
@@ -1473,43 +1468,42 @@ test "buildSystemPrompt includes telegram group marker guidance for telegram gro
     try std.testing.expect(std.mem.indexOf(u8, prompt, "[NO_REPLY]") != null);
 }
 
-test "buildSystemPrompt includes discord sender identity fields" {
+test "buildSystemPrompt includes sender identity fields" {
     const allocator = std.testing.allocator;
     const prompt = try buildSystemPrompt(allocator, .{
         .workspace_dir = "/tmp/nonexistent",
         .model_name = "test-model",
         .tools = &.{},
         .conversation_context = .{
-            .channel = "discord",
+            .channel = "qq",
             .sender_id = "u-42",
-            .sender_username = "discord-user",
-            .sender_display_name = "Discord User",
-            .group_id = "guild-1",
+            .sender_username = "qq-user",
+            .sender_display_name = "QQ User",
+            .group_id = "group-1",
             .is_group = true,
         },
     });
     defer allocator.free(prompt);
 
-    try std.testing.expect(std.mem.indexOf(u8, prompt, "Sender Discord ID: u-42") != null);
-    try std.testing.expect(std.mem.indexOf(u8, prompt, "Sender username: discord-user") != null);
-    try std.testing.expect(std.mem.indexOf(u8, prompt, "Sender display name: Discord User") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prompt, "Sender ID: u-42") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prompt, "Sender username: qq-user") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prompt, "Sender display name: QQ User") != null);
 }
 
-test "buildSystemPrompt uses generic sender id label outside discord" {
+test "buildSystemPrompt uses generic sender id label" {
     const allocator = std.testing.allocator;
     const prompt = try buildSystemPrompt(allocator, .{
         .workspace_dir = "/tmp/nonexistent",
         .model_name = "test-model",
         .tools = &.{},
         .conversation_context = .{
-            .channel = "nostr",
+            .channel = "custom",
             .sender_id = "npub-42",
         },
     });
     defer allocator.free(prompt);
 
     try std.testing.expect(std.mem.indexOf(u8, prompt, "Sender ID: npub-42") != null);
-    try std.testing.expect(std.mem.indexOf(u8, prompt, "Sender Discord ID: npub-42") == null);
 }
 
 test "buildSystemPrompt injects memory.md when MEMORY.md is absent" {

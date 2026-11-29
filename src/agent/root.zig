@@ -904,10 +904,6 @@ pub const Agent = struct {
     }
 
     fn providerAuthStatus(self: *const Agent, provider_name: []const u8) []const u8 {
-        if (providers.classifyProvider(provider_name) == .openai_codex_provider) {
-            return "oauth";
-        }
-
         const resolved_key = providers.resolveApiKeyFromConfig(
             self.allocator,
             provider_name,
@@ -6358,7 +6354,7 @@ test "slash /model without name shows current" {
     try std.testing.expect(std.mem.indexOf(u8, response, "test-model") != null);
 }
 
-test "slash /model renders interactive choices for telegram sessions" {
+test "slash /model renders interactive choices for qq sessions" {
     const allocator = std.testing.allocator;
     var agent = try makeTestAgent(allocator);
     defer agent.deinit();
@@ -6366,7 +6362,7 @@ test "slash /model renders interactive choices for telegram sessions" {
         .{ .name = "anthropic" },
         .{ .name = "openai" },
     };
-    agent.memory_session_id = "telegram:chat123";
+    agent.memory_session_id = "qq:chat123";
     agent.default_provider = "anthropic";
     agent.model_name = "claude-opus-4-6";
     agent.default_model = "claude-opus-4-6";
@@ -6385,21 +6381,21 @@ test "slash /model provider renders interactive model choices for selected provi
     var agent = try makeTestAgent(allocator);
     defer agent.deinit();
     const configured_providers = [_]config_types.ProviderEntry{
-        .{ .name = "anthropic" },
+        .{ .name = "deepseek" },
         .{ .name = "openai" },
     };
-    agent.memory_session_id = "telegram:chat123";
-    agent.default_provider = "anthropic";
-    agent.model_name = "claude-opus-4-6";
-    agent.default_model = "claude-opus-4-6";
+    agent.memory_session_id = "qq:chat123";
+    agent.default_provider = "deepseek";
+    agent.model_name = "deepseek-reasoner";
+    agent.default_model = "deepseek-reasoner";
     agent.configured_providers = &configured_providers;
 
-    const response = (try agent.handleSlashCommand("/model provider anthropic")).?;
+    const response = (try agent.handleSlashCommand("/model provider deepseek")).?;
     defer allocator.free(response);
 
     try std.testing.expect(std.mem.indexOf(u8, response, "<nc_choices>") != null);
     try std.testing.expect(std.mem.indexOf(u8, response, "Choose a model") != null);
-    try std.testing.expect(std.mem.indexOf(u8, response, "/model anthropic/claude-sonnet-4-6") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "/model deepseek/deepseek-chat") != null);
 }
 
 test "slash /model with a single configured provider renders models directly" {
@@ -6407,12 +6403,12 @@ test "slash /model with a single configured provider renders models directly" {
     var agent = try makeTestAgent(allocator);
     defer agent.deinit();
     const configured_providers = [_]config_types.ProviderEntry{
-        .{ .name = "anthropic" },
+        .{ .name = "deepseek" },
     };
-    agent.memory_session_id = "telegram:chat123";
-    agent.default_provider = "anthropic";
-    agent.model_name = "claude-opus-4-6";
-    agent.default_model = "claude-opus-4-6";
+    agent.memory_session_id = "qq:chat123";
+    agent.default_provider = "deepseek";
+    agent.model_name = "deepseek-reasoner";
+    agent.default_model = "deepseek-reasoner";
     agent.configured_providers = &configured_providers;
 
     const response = (try agent.handleSlashCommand("/model")).?;
@@ -6420,10 +6416,10 @@ test "slash /model with a single configured provider renders models directly" {
 
     try std.testing.expect(std.mem.indexOf(u8, response, "<nc_choices>") != null);
     try std.testing.expect(std.mem.indexOf(u8, response, "Choose a model") != null);
-    try std.testing.expect(std.mem.indexOf(u8, response, "/model anthropic/claude-sonnet-4-6") != null);
+    try std.testing.expect(std.mem.indexOf(u8, response, "/model deepseek/deepseek-chat") != null);
 }
 
-test "slash /model renders interactive choices for routed slack sessions" {
+test "slash /model renders interactive choices for routed qq sessions" {
     const allocator = std.testing.allocator;
     var agent = try makeTestAgent(allocator);
     defer agent.deinit();
@@ -6431,8 +6427,8 @@ test "slash /model renders interactive choices for routed slack sessions" {
         .{ .name = "anthropic" },
         .{ .name = "openai" },
     };
-    agent.memory_session_id = "agent:slack-ops:main";
-    agent.conversation_context = .{ .channel = "slack" };
+    agent.memory_session_id = "agent:qq-ops:main";
+    agent.conversation_context = .{ .channel = "qq" };
     agent.default_provider = "anthropic";
     agent.model_name = "claude-opus-4-6";
     agent.default_model = "claude-opus-4-6";
@@ -7488,7 +7484,7 @@ test "turn refreshes system prompt when conversation sender changes" {
     defer agent.deinit();
 
     agent.conversation_context = .{
-        .channel = "discord",
+        .channel = "qq",
         .sender_id = "user-1",
         .sender_username = "alpha",
         .sender_display_name = "Alpha",
@@ -7497,11 +7493,11 @@ test "turn refreshes system prompt when conversation sender changes" {
     };
     const first = try agent.turn("first");
     defer allocator.free(first);
-    try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Sender Discord ID: user-1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Sender ID: user-1") != null);
     try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Sender username: alpha") != null);
 
     agent.conversation_context = .{
-        .channel = "discord",
+        .channel = "qq",
         .sender_id = "user-2",
         .sender_username = "beta",
         .sender_display_name = "Beta",
@@ -7510,9 +7506,9 @@ test "turn refreshes system prompt when conversation sender changes" {
     };
     const second = try agent.turn("second");
     defer allocator.free(second);
-    try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Sender Discord ID: user-2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Sender ID: user-2") != null);
     try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Sender username: beta") != null);
-    try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Sender Discord ID: user-1") == null);
+    try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Sender ID: user-1") == null);
 }
 
 test "exec security deny blocks shell tool execution" {
@@ -7603,7 +7599,7 @@ test "slash additional commands are handled" {
     const cmd_list = [_][]const u8{
         "/allowlist",
         "/elevated full",
-        "/dock-telegram",
+        "/dock-qq",
         "/bash echo hi",
         "/approve",
         "/poll",
@@ -7939,7 +7935,7 @@ test "slash /skill activates session skill and /skill clear removes it" {
     try std.testing.expect(agent.active_skill_name == null);
 }
 
-test "slash /skills renders telegram choice buttons" {
+test "slash /skills renders qq choice buttons" {
     const allocator = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -8006,10 +8002,10 @@ test "slash /skills renders telegram choice buttons" {
     agent.workspace_dir = try tmp_dir.realpathAlloc(allocator, ".");
     defer allocator.free(agent.workspace_dir);
     agent.conversation_context = .{
-        .channel = "telegram",
+        .channel = "qq",
         .account_id = "main",
-        .peer_id = "-100123:thread:7",
-        .group_id = "-100123",
+        .peer_id = "group:777",
+        .group_id = "777",
         .is_group = true,
     };
 
@@ -8072,10 +8068,10 @@ test "slash /skills exposes letter and prefix browsers for hyphenated skills" {
     agent.workspace_dir = try tmp_dir.realpathAlloc(allocator, ".");
     defer allocator.free(agent.workspace_dir);
     agent.conversation_context = .{
-        .channel = "telegram",
+        .channel = "qq",
         .account_id = "main",
-        .peer_id = "-100123:thread:7",
-        .group_id = "-100123",
+        .peer_id = "group:777",
+        .group_id = "777",
         .is_group = true,
     };
 
@@ -8121,10 +8117,10 @@ test "active skill session is injected into system prompt" {
     agent.workspace_dir = try tmp_dir.realpathAlloc(allocator, ".");
     defer allocator.free(agent.workspace_dir);
     agent.conversation_context = .{
-        .channel = "telegram",
+        .channel = "qq",
         .account_id = "main",
-        .peer_id = "-100123:thread:7",
-        .group_id = "-100123",
+        .peer_id = "group:777",
+        .group_id = "777",
         .is_group = true,
     };
 
@@ -8138,7 +8134,7 @@ test "active skill session is injected into system prompt" {
     try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "## Active Skill Session") != null);
     try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Skill: news-digest") != null);
     try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Interaction mode: interactive") != null);
-    try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Peer ID: -100123:thread:7") != null);
+    try std.testing.expect(std.mem.indexOf(u8, agent.history.items[0].content, "Peer ID: group:777") != null);
 }
 
 test "slash /skill reload invalidates prompt caches" {
@@ -10143,7 +10139,7 @@ test "Agent forces follow-through retry for streaming deferred promise" {
                 };
             }
 
-            // Regression: A2A streaming replies like this must trigger a follow-up iteration.
+            // Regression: streaming replies like this must trigger a follow-up iteration.
             const deferred = "Found the Workstream Board (project ID 4). Let me get the Kanban columns (buckets) for it.";
             callback(callback_ctx, providers.StreamChunk.textDelta(deferred));
             callback(callback_ctx, providers.StreamChunk.finalChunk());

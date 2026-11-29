@@ -1,7 +1,6 @@
 const std = @import("std");
 const std_compat = @import("compat");
 const config_mod = @import("config.zig");
-const codex_support = @import("codex_support.zig");
 const net_security = @import("net_security.zig");
 const onboard = @import("onboard.zig");
 const providers = @import("providers/root.zig");
@@ -40,7 +39,6 @@ fn isLocalEndpoint(url: []const u8) bool {
 
 pub fn providerRequiresApiKey(provider_name: []const u8, base_url: ?[]const u8) bool {
     return switch (providers.classifyProvider(provider_name)) {
-        .ollama_provider, .claude_cli_provider, .codex_cli_provider, .gemini_cli_provider, .openai_codex_provider => false,
         .compatible_provider => blk: {
             if (base_url) |configured| {
                 break :blk !isLocalEndpoint(configured);
@@ -59,64 +57,6 @@ pub fn providerRequiresApiKey(provider_name: []const u8, base_url: ?[]const u8) 
         },
         else => true,
     };
-}
-
-fn runCommandProbe(allocator: std.mem.Allocator, argv: []const []const u8, timeout_secs: u64) !void {
-    var child = std_compat.process.Child.init(argv, allocator);
-    child.stdin_behavior = .Ignore;
-    child.stdout_behavior = .Ignore;
-    child.stderr_behavior = .Ignore;
-    try child.spawn();
-
-    var finished = std.atomic.Value(bool).init(false);
-    var timed_out = std.atomic.Value(bool).init(false);
-
-    const WatchdogCtx = struct {
-        finished: *std.atomic.Value(bool),
-        timed_out: *std.atomic.Value(bool),
-        child: *std_compat.process.Child,
-        timeout_secs: u64,
-    };
-    const watchdog = struct {
-        fn run(ctx: WatchdogCtx) void {
-            if (ctx.timeout_secs == 0) return;
-            const timeout_ns = ctx.timeout_secs * std.time.ns_per_s;
-            const tick_ns: u64 = 100 * std.time.ns_per_ms;
-            var elapsed_ns: u64 = 0;
-            while (elapsed_ns < timeout_ns) {
-                if (ctx.finished.load(.acquire)) return;
-                const remaining = timeout_ns - elapsed_ns;
-                const step = if (remaining < tick_ns) remaining else tick_ns;
-                std_compat.thread.sleep(step);
-                elapsed_ns += step;
-            }
-            if (ctx.finished.load(.acquire)) return;
-            ctx.timed_out.store(true, .release);
-            _ = ctx.child.kill() catch {};
-        }
-    };
-
-    const watchdog_thread: ?std.Thread = if (timeout_secs > 0)
-        (std.Thread.spawn(.{}, watchdog.run, .{WatchdogCtx{
-            .finished = &finished,
-            .timed_out = &timed_out,
-            .child = &child,
-            .timeout_secs = timeout_secs,
-        }}) catch null)
-    else
-        null;
-    defer if (watchdog_thread) |t| t.join();
-
-    const term = child.wait() catch |err| {
-        finished.store(true, .release);
-        return err;
-    };
-    finished.store(true, .release);
-    if (timed_out.load(.acquire)) return error.ComponentProbeTimeout;
-    switch (term) {
-        .exited => |code| if (code != 0) return error.CliProcessFailed,
-        else => return error.CliProcessFailed,
-    }
 }
 
 fn classifyProbeError(err: anyerror) struct { reason: []const u8, status_code: ?u16 } {
@@ -146,74 +86,6 @@ fn classifyProbeError(err: anyerror) struct { reason: []const u8, status_code: ?
         return .{ .reason = "provider_unavailable", .status_code = 503 };
     }
     return .{ .reason = "auth_check_failed", .status_code = null };
-}
-
-fn probeCliProvider(
-    allocator: std.mem.Allocator,
-    kind: providers.ProviderKind,
-    provider: []const u8,
-    model: []const u8,
-    timeout_secs: u64,
-) ProbeResult {
-    if (kind == .codex_cli_provider) {
-        const result = codex_support.probeCodexCli(allocator);
-        return .{
-            .provider = provider,
-            .model = model,
-            .live_ok = result.live_ok,
-            .reason = result.reason,
-            .status_code = if (result.live_ok)
-                200
-            else if (std.mem.eql(u8, result.reason, "codex_cli_missing"))
-                404
-            else if (std.mem.eql(u8, result.reason, "codex_cli_not_authenticated"))
-                401
-            else
-                null,
-        };
-    }
-
-    const argv = switch (kind) {
-        .claude_cli_provider => &[_][]const u8{
-            "claude",
-            "-p",
-            "health",
-            "--output-format",
-            "stream-json",
-            "--model",
-            model,
-            "--verbose",
-        },
-        .codex_cli_provider => &[_][]const u8{
-            "codex",
-            "--quiet",
-            "health",
-        },
-        .gemini_cli_provider => &[_][]const u8{
-            "gemini",
-            "--version",
-        },
-        else => unreachable,
-    };
-
-    runCommandProbe(allocator, argv, timeout_secs) catch |err| {
-        const classified = classifyProbeError(err);
-        return .{
-            .provider = provider,
-            .model = model,
-            .live_ok = false,
-            .reason = classified.reason,
-            .status_code = classified.status_code,
-        };
-    };
-
-    return .{
-        .provider = provider,
-        .model = model,
-        .live_ok = true,
-        .reason = "ok",
-        .status_code = 200,
-    };
 }
 
 fn writeProbeResult(result: ProbeResult) !void {
@@ -319,7 +191,6 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !void {
         break :blk onboard.defaultModelForProvider(provider);
     };
 
-    const provider_kind = providers.classifyProvider(provider);
     const provider_base_url = cfg.getProviderBaseUrl(provider);
     const api_key = cfg.getProviderKey(provider);
     if (providerRequiresApiKey(provider, provider_base_url)) {
@@ -333,28 +204,6 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !void {
             });
             return;
         }
-    }
-
-    if (provider_kind == .claude_cli_provider or provider_kind == .codex_cli_provider or provider_kind == .gemini_cli_provider) {
-        try writeProbeResult(probeCliProvider(allocator, provider_kind, provider, model, timeout_secs));
-        return;
-    }
-
-    if (provider_kind == .openai_codex_provider) {
-        const result = codex_support.probeOpenAiCodex(allocator);
-        try writeProbeResult(.{
-            .provider = provider,
-            .model = model,
-            .live_ok = result.live_ok,
-            .reason = result.reason,
-            .status_code = if (result.live_ok)
-                200
-            else if (std.mem.eql(u8, result.reason, "codex_auth_missing"))
-                401
-            else
-                null,
-        });
-        return;
     }
 
     var holder = providers.holderFromConfig(
@@ -402,10 +251,6 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !void {
 
 test "providerRequiresApiKey marks local providers as keyless" {
     try std.testing.expect(!providerRequiresApiKey("ollama", null));
-    try std.testing.expect(!providerRequiresApiKey("claude-cli", null));
-    try std.testing.expect(!providerRequiresApiKey("codex-cli", null));
-    try std.testing.expect(!providerRequiresApiKey("openai-codex", null));
-    try std.testing.expect(!providerRequiresApiKey("gemini-cli", null));
     try std.testing.expect(providerRequiresApiKey("openai", null));
     try std.testing.expect(!providerRequiresApiKey("lmstudio", null));
     // Regression: local-network compatible endpoints should not require API keys.

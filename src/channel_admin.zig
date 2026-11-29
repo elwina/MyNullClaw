@@ -32,28 +32,7 @@ const ChannelTypeEntry = struct {
 };
 
 pub const channel_types = [_]ChannelTypeEntry{
-    .{ .field = "telegram", .type_name = "telegram" },
-    .{ .field = "discord", .type_name = "discord" },
-    .{ .field = "slack", .type_name = "slack" },
-    .{ .field = "imessage", .type_name = "imessage" },
-    .{ .field = "matrix", .type_name = "matrix" },
-    .{ .field = "mattermost", .type_name = "mattermost" },
-    .{ .field = "whatsapp", .type_name = "whatsapp" },
-    .{ .field = "teams", .type_name = "teams" },
-    .{ .field = "irc", .type_name = "irc" },
-    .{ .field = "lark", .type_name = "lark" },
-    .{ .field = "dingtalk", .type_name = "dingtalk" },
-    .{ .field = "wechat", .type_name = "wechat" },
-    .{ .field = "wecom", .type_name = "wecom" },
-    .{ .field = "signal", .type_name = "signal" },
-    .{ .field = "email", .type_name = "email" },
-    .{ .field = "line", .type_name = "line" },
     .{ .field = "qq", .type_name = "qq" },
-    .{ .field = "onebot", .type_name = "onebot" },
-    .{ .field = "maixcam", .type_name = "maixcam" },
-    .{ .field = "web", .type_name = "web" },
-    .{ .field = "max", .type_name = "max" },
-    .{ .field = "external", .type_name = "external" },
 };
 
 pub fn isKnownType(type_name: []const u8) bool {
@@ -93,7 +72,7 @@ pub fn readChannelTypeDetail(
             for (slice) |item| {
                 try accounts.append(allocator, .{
                     .account_id = accountId(item),
-                    .status = healthStatus(snapshot, componentName(entry.type_name, item)),
+                    .status = healthStatus(snapshot, entry.type_name),
                 });
             }
 
@@ -150,7 +129,7 @@ pub fn readChannelTypeDetailFromRuntimeStatusJson(
             for (slice) |item| {
                 try accounts.append(allocator, .{
                     .account_id = accountId(item),
-                    .status = runtimeHealthStatus(parsed.value, componentName(entry.type_name, item)),
+                    .status = runtimeHealthStatus(parsed.value, entry.type_name),
                 });
             }
 
@@ -176,7 +155,7 @@ fn appendChannelAccounts(
         try items.append(allocator, .{
             .type = type_name,
             .account_id = accountId(item),
-            .status = healthStatus(snapshot, componentName(type_name, item)),
+            .status = healthStatus(snapshot, type_name),
         });
     }
 }
@@ -192,7 +171,7 @@ fn appendChannelAccountsFromRuntimeStatusJson(
         try items.append(allocator, .{
             .type = type_name,
             .account_id = accountId(item),
-            .status = runtimeHealthStatus(root, componentName(type_name, item)),
+            .status = runtimeHealthStatus(root, type_name),
         });
     }
 }
@@ -202,20 +181,6 @@ fn accountId(item: anytype) []const u8 {
         return item.account_id;
     }
     return "default";
-}
-
-fn componentName(comptime type_name: []const u8, item: anytype) []const u8 {
-    if (comptime std.mem.eql(u8, type_name, "external")) {
-        return nonEmptyOrDefault(item.runtime_name, type_name);
-    }
-    if (comptime std.mem.eql(u8, type_name, "maixcam")) {
-        return nonEmptyOrDefault(item.name, type_name);
-    }
-    return type_name;
-}
-
-fn nonEmptyOrDefault(value: []const u8, fallback: []const u8) []const u8 {
-    return if (std.mem.trim(u8, value, " \t\r\n").len > 0) value else fallback;
 }
 
 fn healthStatus(snapshot: health.HealthSnapshot, type_name: []const u8) []const u8 {
@@ -260,21 +225,16 @@ fn aggregateDetailStatus(accounts: []const ChannelAccountDetail) []const u8 {
 
 test "collectConfiguredChannels reports configured accounts and health by type" {
     const allocator = std.testing.allocator;
-    const telegram_accounts = [_]config_types.TelegramConfig{
+    const qq_accounts = [_]config_types.QQConfig{
         .{ .account_id = "main", .bot_token = "tok-main" },
         .{ .account_id = "backup", .bot_token = "tok-backup" },
     };
-    const discord_accounts = [_]config_types.DiscordConfig{
-        .{ .account_id = "guild-a", .token = "disc-token" },
-    };
     const channels = config_types.ChannelsConfig{
-        .telegram = &telegram_accounts,
-        .discord = &discord_accounts,
+        .qq = &qq_accounts,
     };
 
     health.reset();
-    health.markComponentOk("telegram");
-    health.markComponentError("discord", "gateway down");
+    health.markComponentOk("qq");
 
     const snapshot = try health.snapshot(allocator);
     defer snapshot.deinit(allocator);
@@ -282,13 +242,12 @@ test "collectConfiguredChannels reports configured accounts and health by type" 
     const items = try collectConfiguredChannels(allocator, &channels, snapshot);
     defer allocator.free(items);
 
-    try std.testing.expectEqual(@as(usize, 3), items.len);
-    try std.testing.expectEqualStrings("telegram", items[0].type);
+    try std.testing.expectEqual(@as(usize, 2), items.len);
+    try std.testing.expectEqualStrings("qq", items[0].type);
     try std.testing.expectEqualStrings("main", items[0].account_id);
     try std.testing.expectEqualStrings("ok", items[0].status);
     try std.testing.expectEqualStrings("backup", items[1].account_id);
-    try std.testing.expectEqualStrings("discord", items[2].type);
-    try std.testing.expectEqualStrings("error", items[2].status);
+    try std.testing.expectEqualStrings("ok", items[1].status);
 }
 
 test "readChannelTypeDetail returns empty accounts for known unconfigured type" {
@@ -299,10 +258,10 @@ test "readChannelTypeDetail returns empty accounts for known unconfigured type" 
     const snapshot = try health.snapshot(allocator);
     defer snapshot.deinit(allocator);
 
-    var detail = (try readChannelTypeDetail(allocator, &channels, snapshot, "discord")).?;
+    var detail = (try readChannelTypeDetail(allocator, &channels, snapshot, "qq")).?;
     defer detail.deinit(allocator);
 
-    try std.testing.expectEqualStrings("discord", detail.type);
+    try std.testing.expectEqualStrings("qq", detail.type);
     try std.testing.expectEqualStrings("unknown", detail.status);
     try std.testing.expectEqual(@as(usize, 0), detail.accounts.len);
 }
@@ -320,108 +279,62 @@ test "readChannelTypeDetail returns null for unknown type" {
 
 test "collectConfiguredChannelsFromRuntimeStatusJson uses live component statuses" {
     const allocator = std.testing.allocator;
-    const telegram_accounts = [_]config_types.TelegramConfig{
+    const qq_accounts = [_]config_types.QQConfig{
         .{ .account_id = "main", .bot_token = "tok-main" },
-    };
-    const discord_accounts = [_]config_types.DiscordConfig{
-        .{ .account_id = "guild-a", .token = "disc-token" },
+        .{ .account_id = "backup", .bot_token = "tok-backup" },
     };
     const channels = config_types.ChannelsConfig{
-        .telegram = &telegram_accounts,
-        .discord = &discord_accounts,
+        .qq = &qq_accounts,
     };
 
     const runtime_status_json =
-        \\{"version":"1.0.0","pid":1234,"uptime_seconds":42,"overall_status":"starting","components":{"telegram":{"status":"ok"},"discord":{"status":"error"}}}
+        \\{"version":"1.0.0","pid":1234,"uptime_seconds":42,"overall_status":"degraded","components":{"qq":{"status":"error"}}}
     ;
 
     const items = try collectConfiguredChannelsFromRuntimeStatusJson(allocator, &channels, runtime_status_json);
     defer allocator.free(items);
 
     try std.testing.expectEqual(@as(usize, 2), items.len);
-    try std.testing.expectEqualStrings("ok", items[0].status);
+    try std.testing.expectEqualStrings("error", items[0].status);
     try std.testing.expectEqualStrings("error", items[1].status);
 }
 
 test "readChannelTypeDetailFromRuntimeStatusJson uses live component status" {
     const allocator = std.testing.allocator;
-    const telegram_accounts = [_]config_types.TelegramConfig{
+    const qq_accounts = [_]config_types.QQConfig{
         .{ .account_id = "main", .bot_token = "tok-main" },
     };
     const channels = config_types.ChannelsConfig{
-        .telegram = &telegram_accounts,
+        .qq = &qq_accounts,
     };
 
     const runtime_status_json =
-        \\{"version":"1.0.0","pid":1234,"uptime_seconds":42,"overall_status":"ok","components":{"telegram":{"status":"ok"}}}
+        \\{"version":"1.0.0","pid":1234,"uptime_seconds":42,"overall_status":"ok","components":{"qq":{"status":"ok"}}}
     ;
 
-    var detail = (try readChannelTypeDetailFromRuntimeStatusJson(allocator, &channels, runtime_status_json, "telegram")).?;
+    var detail = (try readChannelTypeDetailFromRuntimeStatusJson(allocator, &channels, runtime_status_json, "qq")).?;
     defer detail.deinit(allocator);
 
-    try std.testing.expectEqualStrings("telegram", detail.type);
+    try std.testing.expectEqualStrings("qq", detail.type);
     try std.testing.expectEqualStrings("ok", detail.status);
     try std.testing.expectEqual(@as(usize, 1), detail.accounts.len);
     try std.testing.expectEqualStrings("main", detail.accounts[0].account_id);
     try std.testing.expectEqualStrings("ok", detail.accounts[0].status);
 }
 
-test "channel admin resolves dynamic runtime names from snapshot" {
-    const allocator = std.testing.allocator;
-    const maixcam_accounts = [_]config_types.MaixCamConfig{
-        .{ .account_id = "cam-a", .name = "vision-a" },
-        .{ .account_id = "cam-b", .name = "vision-b" },
+test "aggregateDetailStatus degrades mixed account statuses" {
+    const mixed = [_]ChannelAccountDetail{
+        .{ .account_id = "main", .status = "ok" },
+        .{ .account_id = "backup", .status = "error" },
     };
-    const external_accounts = [_]config_types.ExternalChannelConfig{
-        .{ .account_id = "plugin-a", .runtime_name = "plugin_chat_a" },
-        .{ .account_id = "plugin-b", .runtime_name = "plugin_chat_b" },
+    try std.testing.expectEqualStrings("degraded", aggregateDetailStatus(&mixed));
+
+    const uniform = [_]ChannelAccountDetail{
+        .{ .account_id = "main", .status = "ok" },
+        .{ .account_id = "backup", .status = "ok" },
     };
-    const channels = config_types.ChannelsConfig{
-        .maixcam = &maixcam_accounts,
-        .external = &external_accounts,
-    };
+    try std.testing.expectEqualStrings("ok", aggregateDetailStatus(&uniform));
 
-    health.reset();
-    health.markComponentOk("vision-a");
-    health.markComponentError("vision-b", "camera offline");
-    health.markComponentOk("plugin_chat_a");
-    health.markComponentError("plugin_chat_b", "rpc failed");
-
-    const snapshot = try health.snapshot(allocator);
-    defer snapshot.deinit(allocator);
-
-    const items = try collectConfiguredChannels(allocator, &channels, snapshot);
-    defer allocator.free(items);
-
-    try std.testing.expectEqual(@as(usize, 4), items.len);
-    try std.testing.expectEqualStrings("ok", items[0].status);
-    try std.testing.expectEqualStrings("error", items[1].status);
-    try std.testing.expectEqualStrings("ok", items[2].status);
-    try std.testing.expectEqualStrings("error", items[3].status);
-}
-
-test "channel admin detail degrades mixed dynamic runtime statuses" {
-    const allocator = std.testing.allocator;
-    const maixcam_accounts = [_]config_types.MaixCamConfig{
-        .{ .account_id = "cam-a", .name = "vision-a" },
-        .{ .account_id = "cam-b", .name = "vision-b" },
-    };
-    const channels = config_types.ChannelsConfig{
-        .maixcam = &maixcam_accounts,
-    };
-
-    const runtime_status_json =
-        \\{"version":"1.0.0","pid":1234,"uptime_seconds":42,"overall_status":"degraded","components":{"vision-a":{"status":"ok"},"vision-b":{"status":"error"}}}
-    ;
-
-    var detail = (try readChannelTypeDetailFromRuntimeStatusJson(allocator, &channels, runtime_status_json, "maixcam")).?;
-    defer detail.deinit(allocator);
-
-    try std.testing.expectEqualStrings("maixcam", detail.type);
-    try std.testing.expectEqualStrings("degraded", detail.status);
-    try std.testing.expectEqual(@as(usize, 2), detail.accounts.len);
-    try std.testing.expectEqualStrings("cam-a", detail.accounts[0].account_id);
-    try std.testing.expectEqualStrings("ok", detail.accounts[0].status);
-    try std.testing.expectEqualStrings("cam-b", detail.accounts[1].account_id);
-    try std.testing.expectEqualStrings("error", detail.accounts[1].status);
+    const empty = [_]ChannelAccountDetail{};
+    try std.testing.expectEqualStrings("unknown", aggregateDetailStatus(&empty));
 }

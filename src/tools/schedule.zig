@@ -22,7 +22,7 @@ pub const ScheduleTool = struct {
     pub const tool_name = "schedule";
     pub const tool_description = "Manage scheduled tasks. Actions: create/add/once/list/get/cancel/remove/pause/resume. Use 'command' for shell jobs or 'prompt' (with optional 'model') for agent jobs. Optional delivery params: channel, account_id, chat_id. Set session_target to 'main' for agent jobs to route results through the main agent.";
     pub const tool_params =
-        \\{"type":"object","properties":{"action":{"type":"string","enum":["create","add","once","list","get","cancel","remove","pause","resume"],"description":"Action to perform"},"expression":{"type":"string","description":"Cron expression for recurring tasks"},"delay":{"type":"string","description":"Delay for one-shot tasks (e.g. '30m', '2h')"},"command":{"type":"string","description":"Shell command to execute"},"prompt":{"type":"string","description":"Agent prompt for an agent job"},"model":{"type":"string","description":"Optional model override for agent jobs"},"id":{"type":"string","description":"Task ID"},"channel":{"type":"string","description":"Delivery channel for notifications (e.g. telegram, signal, matrix)"},"account_id":{"type":"string","description":"Optional channel account ID for multi-account routing"},"chat_id":{"type":"string","description":"Chat ID for delivery notification"},"session_target":{"type":"string","enum":["isolated","main"],"description":"Routing mode for agent jobs: 'isolated' (default) delivers raw output directly; 'main' routes through the main agent session for contextualised responses"}},"required":["action"]}
+        \\{"type":"object","properties":{"action":{"type":"string","enum":["create","add","once","list","get","cancel","remove","pause","resume"],"description":"Action to perform"},"expression":{"type":"string","description":"Cron expression for recurring tasks"},"delay":{"type":"string","description":"Delay for one-shot tasks (e.g. '30m', '2h')"},"command":{"type":"string","description":"Shell command to execute"},"prompt":{"type":"string","description":"Agent prompt for an agent job"},"model":{"type":"string","description":"Optional model override for agent jobs"},"id":{"type":"string","description":"Task ID"},"channel":{"type":"string","description":"Delivery channel for notifications (e.g. qq)"},"account_id":{"type":"string","description":"Optional channel account ID for multi-account routing"},"chat_id":{"type":"string","description":"Chat ID for delivery notification"},"session_target":{"type":"string","enum":["isolated","main"],"description":"Routing mode for agent jobs: 'isolated' (default) delivers raw output directly; 'main' routes through the main agent session for contextualised responses"}},"required":["action"]}
     ;
 
     const vtable = root.ToolVTable(@This());
@@ -69,7 +69,7 @@ pub const ScheduleTool = struct {
 
         // Prefer explicit args; otherwise use per-thread context injected by channel_loop.
         const chat_id = explicit_chat_id orelse tls_schedule_chat_id;
-        const delivery_channel = explicit_channel orelse tls_schedule_channel orelse "telegram";
+        const delivery_channel = explicit_channel orelse tls_schedule_channel orelse "qq";
         const delivery_account_id = explicit_account_id orelse tls_schedule_account_id;
 
         if (explicit_channel) |channel| {
@@ -550,11 +550,11 @@ test "schedule create supports agent jobs with session_target" {
 
 test "schedule create rejects cross-channel override without explicit chat_id" {
     var st = ScheduleTool{};
-    st.setContext("telegram", "main", "chat-123", .direct, "chat-123", null);
+    st.setContext("qq", "main", "chat-123", .direct, "chat-123", null);
     defer st.setContext(null, null, null, null, null, null);
 
     const t = st.tool();
-    const parsed = try root.parseTestArgs("{\"action\": \"create\", \"expression\": \"*/5 * * * *\", \"command\": \"echo hello\", \"channel\": \"signal\"}");
+    const parsed = try root.parseTestArgs("{\"action\": \"create\", \"expression\": \"*/5 * * * *\", \"command\": \"echo hello\", \"channel\": \"custom\"}");
     defer parsed.deinit();
 
     const result = try t.execute(std.testing.allocator, parsed.value.object);

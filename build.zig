@@ -71,54 +71,10 @@ fn verifyVendoredSqliteHashes(b: *std.Build) !void {
 }
 
 const ChannelSelection = struct {
-    enable_channel_cli: bool = false,
-    enable_channel_telegram: bool = false,
-    enable_channel_discord: bool = false,
-    enable_channel_slack: bool = false,
-    enable_channel_whatsapp: bool = false,
-    enable_channel_teams: bool = false,
-    enable_channel_matrix: bool = false,
-    enable_channel_mattermost: bool = false,
-    enable_channel_irc: bool = false,
-    enable_channel_imessage: bool = false,
-    enable_channel_email: bool = false,
-    enable_channel_lark: bool = false,
-    enable_channel_dingtalk: bool = false,
-    enable_channel_wechat: bool = false,
-    enable_channel_wecom: bool = false,
-    enable_channel_line: bool = false,
-    enable_channel_onebot: bool = false,
     enable_channel_qq: bool = false,
-    enable_channel_maixcam: bool = false,
-    enable_channel_signal: bool = false,
-    enable_channel_nostr: bool = false,
-    enable_channel_web: bool = false,
-    enable_channel_max: bool = false,
 
     fn enableAll(self: *ChannelSelection) void {
-        self.enable_channel_cli = true;
-        self.enable_channel_telegram = true;
-        self.enable_channel_discord = true;
-        self.enable_channel_slack = true;
-        self.enable_channel_whatsapp = true;
-        self.enable_channel_teams = true;
-        self.enable_channel_matrix = true;
-        self.enable_channel_mattermost = true;
-        self.enable_channel_irc = true;
-        self.enable_channel_imessage = true;
-        self.enable_channel_email = true;
-        self.enable_channel_lark = true;
-        self.enable_channel_dingtalk = true;
-        self.enable_channel_wechat = true;
-        self.enable_channel_wecom = true;
-        self.enable_channel_line = true;
-        self.enable_channel_onebot = true;
         self.enable_channel_qq = true;
-        self.enable_channel_maixcam = true;
-        self.enable_channel_signal = true;
-        self.enable_channel_nostr = true;
-        self.enable_channel_web = true;
-        self.enable_channel_max = true;
     }
 };
 
@@ -132,7 +88,7 @@ fn parseChannelsOption(raw: []const u8) !ChannelSelection {
     var selection = ChannelSelection{};
     const trimmed = std.mem.trim(u8, raw, " \t\r\n");
     if (trimmed.len == 0) {
-        std.log.err("empty -Dchannels list; use e.g. -Dchannels=all or -Dchannels=telegram,slack", .{});
+        std.log.err("empty -Dchannels list; use -Dchannels=all or -Dchannels=qq", .{});
         return error.InvalidChannelsOption;
     }
 
@@ -152,52 +108,8 @@ fn parseChannelsOption(raw: []const u8) !ChannelSelection {
         } else if (std.mem.eql(u8, token, "none")) {
             saw_none = true;
             selection = .{};
-        } else if (std.mem.eql(u8, token, "cli")) {
-            selection.enable_channel_cli = true;
-        } else if (std.mem.eql(u8, token, "telegram")) {
-            selection.enable_channel_telegram = true;
-        } else if (std.mem.eql(u8, token, "discord")) {
-            selection.enable_channel_discord = true;
-        } else if (std.mem.eql(u8, token, "slack")) {
-            selection.enable_channel_slack = true;
-        } else if (std.mem.eql(u8, token, "whatsapp")) {
-            selection.enable_channel_whatsapp = true;
-        } else if (std.mem.eql(u8, token, "teams")) {
-            selection.enable_channel_teams = true;
-        } else if (std.mem.eql(u8, token, "matrix")) {
-            selection.enable_channel_matrix = true;
-        } else if (std.mem.eql(u8, token, "mattermost")) {
-            selection.enable_channel_mattermost = true;
-        } else if (std.mem.eql(u8, token, "irc")) {
-            selection.enable_channel_irc = true;
-        } else if (std.mem.eql(u8, token, "imessage")) {
-            selection.enable_channel_imessage = true;
-        } else if (std.mem.eql(u8, token, "email")) {
-            selection.enable_channel_email = true;
-        } else if (std.mem.eql(u8, token, "lark")) {
-            selection.enable_channel_lark = true;
-        } else if (std.mem.eql(u8, token, "dingtalk")) {
-            selection.enable_channel_dingtalk = true;
-        } else if (std.mem.eql(u8, token, "wechat") or std.mem.eql(u8, token, "weixin")) {
-            selection.enable_channel_wechat = true;
-        } else if (std.mem.eql(u8, token, "wecom")) {
-            selection.enable_channel_wecom = true;
-        } else if (std.mem.eql(u8, token, "line")) {
-            selection.enable_channel_line = true;
-        } else if (std.mem.eql(u8, token, "onebot")) {
-            selection.enable_channel_onebot = true;
         } else if (std.mem.eql(u8, token, "qq")) {
             selection.enable_channel_qq = true;
-        } else if (std.mem.eql(u8, token, "maixcam")) {
-            selection.enable_channel_maixcam = true;
-        } else if (std.mem.eql(u8, token, "signal")) {
-            selection.enable_channel_signal = true;
-        } else if (std.mem.eql(u8, token, "nostr")) {
-            selection.enable_channel_nostr = true;
-        } else if (std.mem.eql(u8, token, "web")) {
-            selection.enable_channel_web = true;
-        } else if (std.mem.eql(u8, token, "max")) {
-            selection.enable_channel_max = true;
         } else {
             std.log.err("unknown channel '{s}' in -Dchannels list", .{token});
             return error.InvalidChannelsOption;
@@ -205,7 +117,7 @@ fn parseChannelsOption(raw: []const u8) !ChannelSelection {
     }
 
     if (!saw_token) {
-        std.log.err("empty -Dchannels list; use e.g. -Dchannels=all or -Dchannels=telegram,slack", .{});
+        std.log.err("empty -Dchannels list; use -Dchannels=all or -Dchannels=qq", .{});
         return error.InvalidChannelsOption;
     }
     if (saw_all and saw_none) {
@@ -221,58 +133,37 @@ const EngineSelection = struct {
     enable_memory_none: bool = false,
     enable_memory_markdown: bool = false,
     enable_memory_memory: bool = false,
-    enable_memory_api: bool = false,
 
     // Optional backends
     enable_sqlite: bool = false,
     enable_memory_sqlite: bool = false,
-    enable_memory_lucid: bool = false,
-    enable_memory_redis: bool = false,
-    enable_memory_lancedb: bool = false,
-    enable_postgres: bool = false,
-    enable_memory_clickhouse: bool = false,
-    enable_memory_kg: bool = false,
 
     fn enableBase(self: *EngineSelection) void {
         self.enable_memory_none = true;
         self.enable_memory_markdown = true;
         self.enable_memory_memory = true;
-        self.enable_memory_api = true;
     }
 
     fn enableAllOptional(self: *EngineSelection) void {
         self.enable_memory_sqlite = true;
-        self.enable_memory_lucid = true;
-        self.enable_memory_redis = true;
-        self.enable_memory_lancedb = true;
-        self.enable_postgres = true;
-        self.enable_memory_clickhouse = true;
-        self.enable_memory_kg = true;
     }
 
     fn finalize(self: *EngineSelection) void {
-        // SQLite runtime is needed by sqlite/lucid/lancedb/kg memory backends.
-        self.enable_sqlite = self.enable_memory_sqlite or self.enable_memory_lucid or self.enable_memory_lancedb or self.enable_memory_kg;
+        // SQLite runtime is needed by the sqlite memory backend.
+        self.enable_sqlite = self.enable_memory_sqlite;
     }
 
     fn hasAnyBackend(self: EngineSelection) bool {
         return self.enable_memory_none or
             self.enable_memory_markdown or
             self.enable_memory_memory or
-            self.enable_memory_api or
-            self.enable_memory_sqlite or
-            self.enable_memory_lucid or
-            self.enable_memory_redis or
-            self.enable_memory_lancedb or
-            self.enable_postgres or
-            self.enable_memory_clickhouse or
-            self.enable_memory_kg;
+            self.enable_memory_sqlite;
     }
 };
 
 fn defaultEngines() EngineSelection {
     var selection = EngineSelection{};
-    // Default binary: practical local setup with file/memory/api plus sqlite.
+    // Default binary: practical local setup with file/memory plus sqlite.
     selection.enableBase();
     selection.enable_memory_sqlite = true;
     selection.finalize();
@@ -305,22 +196,8 @@ fn parseEnginesOption(raw: []const u8) !EngineSelection {
             selection.enable_memory_markdown = true;
         } else if (std.mem.eql(u8, token, "memory")) {
             selection.enable_memory_memory = true;
-        } else if (std.mem.eql(u8, token, "api")) {
-            selection.enable_memory_api = true;
         } else if (std.mem.eql(u8, token, "sqlite")) {
             selection.enable_memory_sqlite = true;
-        } else if (std.mem.eql(u8, token, "lucid")) {
-            selection.enable_memory_lucid = true;
-        } else if (std.mem.eql(u8, token, "redis")) {
-            selection.enable_memory_redis = true;
-        } else if (std.mem.eql(u8, token, "lancedb")) {
-            selection.enable_memory_lancedb = true;
-        } else if (std.mem.eql(u8, token, "postgres")) {
-            selection.enable_postgres = true;
-        } else if (std.mem.eql(u8, token, "clickhouse")) {
-            selection.enable_memory_clickhouse = true;
-        } else if (std.mem.eql(u8, token, "kg")) {
-            selection.enable_memory_kg = true;
         } else {
             std.log.err("unknown engine '{s}' in -Dengines list", .{token});
             return error.InvalidEnginesOption;
@@ -366,26 +243,15 @@ fn ensureAndroidBuildEnvironment(b: *std.Build) void {
     std.process.exit(1);
 }
 
-fn addEmbeddedWasm3(module: *std.Build.Module, b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) void {
-    const wasm3_dep = b.dependency("wasm3", .{
-        .target = target,
-        .optimize = optimize,
-    });
-    module.addIncludePath(wasm3_dep.path("source"));
-    module.linkLibrary(wasm3_dep.artifact("wasm3"));
-}
-
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const is_wasi = target.result.os.tag == .wasi;
     const is_static = b.option(bool, "static", "Static build") orelse false;
-    const enable_embedded_wasm3 = b.option(bool, "embedded_wasm3", "Embed wasm3 runtime into nullclaw binary (default: true; use -Dembedded_wasm3=false to disable)") orelse true;
     const app_version = b.option([]const u8, "version", "Version string embedded in the binary") orelse "dev";
     const channels_raw = b.option(
         []const u8,
         "channels",
-        "Channels list. Tokens: all|none|cli|telegram|discord|slack|whatsapp|matrix|mattermost|irc|imessage|email|lark|dingtalk|wechat|weixin|wecom|line|onebot|qq|maixcam|signal|nostr|web|max (default: all)",
+        "Channels list. Tokens: all|none|qq (default: all)",
     );
     const channels = if (channels_raw) |raw| blk: {
         const parsed = parseChannelsOption(raw) catch {
@@ -397,7 +263,7 @@ pub fn build(b: *std.Build) void {
     const engines_raw = b.option(
         []const u8,
         "engines",
-        "Memory engines list. Tokens: base|minimal|all|none|markdown|memory|api|sqlite|lucid|redis|lancedb|postgres|clickhouse|kg (default: base,sqlite)",
+        "Memory engines list. Tokens: base|minimal|all|none|markdown|memory|sqlite (default: base,sqlite)",
     );
     const engines = if (engines_raw) |raw| blk: {
         const parsed = parseEnginesOption(raw) catch {
@@ -409,46 +275,15 @@ pub fn build(b: *std.Build) void {
     const enable_memory_none = engines.enable_memory_none;
     const enable_memory_markdown = engines.enable_memory_markdown;
     const enable_memory_memory = engines.enable_memory_memory;
-    const enable_memory_api = engines.enable_memory_api;
     const enable_sqlite = engines.enable_sqlite;
     const enable_memory_sqlite = engines.enable_memory_sqlite;
-    const enable_memory_lucid = engines.enable_memory_lucid;
-    const enable_memory_redis = engines.enable_memory_redis;
-    const enable_memory_lancedb = engines.enable_memory_lancedb;
-    const enable_postgres = engines.enable_postgres;
-    const enable_memory_clickhouse = engines.enable_memory_clickhouse;
-    const enable_memory_kg = engines.enable_memory_kg;
-    const enable_channel_cli = channels.enable_channel_cli;
-    const enable_channel_telegram = channels.enable_channel_telegram;
-    const enable_channel_discord = channels.enable_channel_discord;
-    const enable_channel_slack = channels.enable_channel_slack;
-    const enable_channel_whatsapp = channels.enable_channel_whatsapp;
-    const enable_channel_teams = channels.enable_channel_teams;
-    const enable_channel_matrix = channels.enable_channel_matrix;
-    const enable_channel_mattermost = channels.enable_channel_mattermost;
-    const enable_channel_irc = channels.enable_channel_irc;
-    const enable_channel_imessage = channels.enable_channel_imessage;
-    const enable_channel_email = channels.enable_channel_email;
-    const enable_channel_lark = channels.enable_channel_lark;
-    const enable_channel_dingtalk = channels.enable_channel_dingtalk;
-    const enable_channel_wechat = channels.enable_channel_wechat;
-    const enable_channel_wecom = channels.enable_channel_wecom;
-    const enable_channel_line = channels.enable_channel_line;
-    const enable_channel_onebot = channels.enable_channel_onebot;
     const enable_channel_qq = channels.enable_channel_qq;
-    const enable_channel_maixcam = channels.enable_channel_maixcam;
-    const enable_channel_signal = channels.enable_channel_signal;
-    const enable_channel_nostr = channels.enable_channel_nostr;
-    const enable_channel_web = channels.enable_channel_web;
-    const enable_channel_max = channels.enable_channel_max;
 
     if (target.result.abi == .android) {
         ensureAndroidBuildEnvironment(b);
     }
 
     const effective_enable_memory_sqlite = enable_sqlite and enable_memory_sqlite;
-    const effective_enable_memory_lucid = enable_sqlite and enable_memory_lucid;
-    const effective_enable_memory_lancedb = enable_sqlite and enable_memory_lancedb;
 
     if (enable_sqlite) {
         verifyVendoredSqliteHashes(b) catch {
@@ -472,39 +307,9 @@ pub fn build(b: *std.Build) void {
     build_options.addOption(bool, "enable_memory_none", enable_memory_none);
     build_options.addOption(bool, "enable_memory_markdown", enable_memory_markdown);
     build_options.addOption(bool, "enable_memory_memory", enable_memory_memory);
-    build_options.addOption(bool, "enable_memory_api", enable_memory_api);
     build_options.addOption(bool, "enable_sqlite", enable_sqlite);
-    build_options.addOption(bool, "enable_postgres", enable_postgres);
     build_options.addOption(bool, "enable_memory_sqlite", effective_enable_memory_sqlite);
-    build_options.addOption(bool, "enable_memory_lucid", effective_enable_memory_lucid);
-    build_options.addOption(bool, "enable_memory_redis", enable_memory_redis);
-    build_options.addOption(bool, "enable_memory_lancedb", effective_enable_memory_lancedb);
-    build_options.addOption(bool, "enable_memory_clickhouse", enable_memory_clickhouse);
-    build_options.addOption(bool, "enable_memory_kg", enable_memory_kg);
-    build_options.addOption(bool, "enable_channel_cli", enable_channel_cli);
-    build_options.addOption(bool, "enable_channel_telegram", enable_channel_telegram);
-    build_options.addOption(bool, "enable_channel_discord", enable_channel_discord);
-    build_options.addOption(bool, "enable_channel_slack", enable_channel_slack);
-    build_options.addOption(bool, "enable_channel_whatsapp", enable_channel_whatsapp);
-    build_options.addOption(bool, "enable_channel_teams", enable_channel_teams);
-    build_options.addOption(bool, "enable_channel_matrix", enable_channel_matrix);
-    build_options.addOption(bool, "enable_channel_mattermost", enable_channel_mattermost);
-    build_options.addOption(bool, "enable_channel_irc", enable_channel_irc);
-    build_options.addOption(bool, "enable_channel_imessage", enable_channel_imessage);
-    build_options.addOption(bool, "enable_channel_email", enable_channel_email);
-    build_options.addOption(bool, "enable_channel_lark", enable_channel_lark);
-    build_options.addOption(bool, "enable_channel_dingtalk", enable_channel_dingtalk);
-    build_options.addOption(bool, "enable_channel_wechat", enable_channel_wechat);
-    build_options.addOption(bool, "enable_channel_wecom", enable_channel_wecom);
-    build_options.addOption(bool, "enable_channel_line", enable_channel_line);
-    build_options.addOption(bool, "enable_channel_onebot", enable_channel_onebot);
     build_options.addOption(bool, "enable_channel_qq", enable_channel_qq);
-    build_options.addOption(bool, "enable_channel_maixcam", enable_channel_maixcam);
-    build_options.addOption(bool, "enable_channel_signal", enable_channel_signal);
-    build_options.addOption(bool, "enable_channel_nostr", enable_channel_nostr);
-    build_options.addOption(bool, "enable_channel_web", enable_channel_web);
-    build_options.addOption(bool, "enable_channel_max", enable_channel_max);
-    build_options.addOption(bool, "enable_embedded_wasm3", enable_embedded_wasm3);
     const build_options_module = build_options.createModule();
     const compat_module = b.createModule(.{
         .root_source_file = b.path("src/compat.zig"),
@@ -513,7 +318,7 @@ pub fn build(b: *std.Build) void {
     });
 
     // ---------- library module (importable by consumers) ----------
-    const lib_mod: ?*std.Build.Module = if (is_wasi) null else blk: {
+    const lib_mod: *std.Build.Module = blk: {
         const module = b.addModule("nullclaw", .{
             .root_source_file = b.path("src/root.zig"),
             .target = target,
@@ -524,37 +329,20 @@ pub fn build(b: *std.Build) void {
         if (sqlite3) |lib| {
             module.linkLibrary(lib);
         }
-        if (enable_postgres) {
-            module.linkSystemLibrary("pq", .{});
-        }
         if (target.result.os.tag == .windows) {
             module.linkSystemLibrary("ws2_32", .{});
-        }
-        if (enable_channel_web) {
-            const ws_dep = b.dependency("websocket", .{
-                .target = target,
-                .optimize = optimize,
-            });
-            ws_dep.module("websocket").addImport("compat", compat_module);
-            module.addImport("websocket", ws_dep.module("websocket"));
-        }
-        if (enable_embedded_wasm3) {
-            addEmbeddedWasm3(module, b, target, optimize);
         }
         break :blk module;
     };
 
     // ---------- executable ----------
-    const exe_imports: []const std.Build.Module.Import = if (is_wasi)
-        &.{.{ .name = "compat", .module = compat_module }}
-    else
-        &.{
-            .{ .name = "nullclaw", .module = lib_mod.? },
-            .{ .name = "compat", .module = compat_module },
-        };
+    const exe_imports: []const std.Build.Module.Import = &.{
+        .{ .name = "nullclaw", .module = lib_mod },
+        .{ .name = "compat", .module = compat_module },
+    };
 
     const exe_root_module = b.createModule(.{
-        .root_source_file = if (is_wasi) b.path("src/main_wasi.zig") else b.path("src/main.zig"),
+        .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
         .imports = exe_imports,
@@ -573,16 +361,11 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addImport("build_options", build_options_module);
 
     // Link SQLite on the compile step (not the module)
-    if (!is_wasi) {
-        if (sqlite3) |lib| {
-            exe.root_module.linkLibrary(lib);
-        }
-        if (enable_postgres) {
-            exe.root_module.linkSystemLibrary("pq", .{});
-        }
-        if (target.result.os.tag == .windows) {
-            exe.root_module.linkSystemLibrary("ws2_32", .{});
-        }
+    if (sqlite3) |lib| {
+        exe.root_module.linkLibrary(lib);
+    }
+    if (target.result.os.tag == .windows) {
+        exe.root_module.linkSystemLibrary("ws2_32", .{});
     }
     exe.dead_strip_dylibs = true;
 
@@ -615,29 +398,36 @@ pub fn build(b: *std.Build) void {
 
     // ---------- tests ----------
     const test_step = b.step("test", "Run all tests");
-    if (!is_wasi) {
-        const compat_tests = b.addTest(.{ .root_module = compat_module });
-        compat_tests.root_module.link_libc = true;
-        test_step.dependOn(&b.addRunArtifact(compat_tests).step);
+    const compat_tests = b.addTest(.{ .root_module = compat_module });
+    compat_tests.root_module.link_libc = true;
+    test_step.dependOn(&b.addRunArtifact(compat_tests).step);
 
-        const lib_tests = b.addTest(.{ .root_module = lib_mod.? });
-        if (sqlite3) |lib| {
-            lib_tests.root_module.linkLibrary(lib);
-        }
-        if (enable_postgres) {
-            lib_tests.root_module.linkSystemLibrary("pq", .{});
-        }
-
-        const exe_tests = b.addTest(.{ .root_module = exe.root_module });
-        test_step.dependOn(&b.addRunArtifact(lib_tests).step);
-        test_step.dependOn(&b.addRunArtifact(exe_tests).step);
+    const lib_tests = b.addTest(.{ .root_module = lib_mod });
+    if (sqlite3) |lib| {
+        lib_tests.root_module.linkLibrary(lib);
     }
+
+    const exe_tests = b.addTest(.{ .root_module = exe.root_module });
+    test_step.dependOn(&b.addRunArtifact(lib_tests).step);
+    test_step.dependOn(&b.addRunArtifact(exe_tests).step);
 }
 
-test "parse channels option accepts weixin alias" {
-    // Regression: `-Dchannels=weixin` must enable the shared WeChat build flag.
-    const parsed = try parseChannelsOption("weixin");
+test "parse channels option accepts qq" {
+    const parsed = try parseChannelsOption("qq");
+    try std.testing.expect(parsed.enable_channel_qq);
 
-    try std.testing.expect(parsed.enable_channel_wechat);
-    try std.testing.expect(!parsed.enable_channel_wecom);
+    const none = try parseChannelsOption("none");
+    try std.testing.expect(!none.enable_channel_qq);
+
+    try std.testing.expectError(error.InvalidChannelsOption, parseChannelsOption("telegram"));
+}
+
+test "parse engines option rejects removed engines" {
+    // Regression: api/lucid/redis/lancedb/postgres/clickhouse/kg engines were removed in minimal-claw phase 6.
+    for ([_][]const u8{ "api", "lucid", "redis", "lancedb", "postgres", "clickhouse", "kg" }) |token| {
+        try std.testing.expectError(error.InvalidEnginesOption, parseEnginesOption(token));
+    }
+    const all = try parseEnginesOption("all");
+    try std.testing.expect(all.enable_memory_sqlite);
+    try std.testing.expect(all.enable_sqlite);
 }

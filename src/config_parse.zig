@@ -743,7 +743,7 @@ fn parseTypedValue(comptime T: type, allocator: std.mem.Allocator, value: std.js
     // into `allocator` on any failure path.
     //
     // The coercion handles a common authoring mistake: integer items inside
-    // string-list fields (e.g. Telegram user IDs as numbers,
+    // string-list fields (e.g. QQ user IDs as numbers,
     // `"allow_from": [123456789]`, instead of quoted strings). Without it the
     // reflector errors out, the surrounding `parseMultiAccountChannel` loop
     // silently drops the whole account via `orelse continue`, and the channel
@@ -915,132 +915,6 @@ fn parseMultiAccountChannel(comptime T: type, allocator: std.mem.Allocator, chan
     return try list.toOwnedSlice(allocator);
 }
 
-fn parseExternalEnv(
-    allocator: std.mem.Allocator,
-    value: std.json.Value,
-) ![]const types.ExternalChannelConfig.EnvEntry {
-    if (value != .object) return &.{};
-
-    var entries: std.ArrayListUnmanaged(types.ExternalChannelConfig.EnvEntry) = .empty;
-    var it = value.object.iterator();
-    while (it.next()) |entry| {
-        if (entry.value_ptr.* != .string) continue;
-        try entries.append(allocator, .{
-            .key = try allocator.dupe(u8, entry.key_ptr.*),
-            .value = try allocator.dupe(u8, entry.value_ptr.string),
-        });
-    }
-
-    if (entries.items.len > 1) {
-        std.mem.sort(types.ExternalChannelConfig.EnvEntry, entries.items, {}, struct {
-            fn cmp(_: void, a: types.ExternalChannelConfig.EnvEntry, b: types.ExternalChannelConfig.EnvEntry) bool {
-                return std.mem.order(u8, a.key, b.key) == .lt;
-            }
-        }.cmp);
-    }
-
-    return try entries.toOwnedSlice(allocator);
-}
-
-fn parseExternalTransportConfig(
-    allocator: std.mem.Allocator,
-    value: std.json.Value,
-) !types.ExternalChannelConfig.TransportConfig {
-    var transport = types.ExternalChannelConfig.TransportConfig{};
-    if (value != .object) return transport;
-
-    const obj = value.object;
-    if (obj.get("command")) |command_value| {
-        if (command_value == .string) {
-            transport.command = try allocator.dupe(u8, command_value.string);
-        }
-    }
-    if (obj.get("args")) |args_value| {
-        if (args_value == .array) {
-            transport.args = try parseStringArray(allocator, args_value.array);
-        }
-    }
-    if (obj.get("env")) |env_value| {
-        transport.env = try parseExternalEnv(allocator, env_value);
-    }
-    if (obj.get("timeout_ms")) |timeout_value| {
-        if (timeout_value == .integer) {
-            if (timeout_value.integer >= 0 and timeout_value.integer <= std.math.maxInt(u32)) {
-                transport.timeout_ms = @intCast(timeout_value.integer);
-            } else {
-                transport.timeout_ms = 0;
-            }
-        } else {
-            transport.timeout_ms = 0;
-        }
-    }
-
-    return transport;
-}
-
-fn parseExternalChannelAccount(
-    self: *Config,
-    account_id: []const u8,
-    value: std.json.Value,
-) !?types.ExternalChannelConfig {
-    if (value != .object) return null;
-
-    const obj = value.object;
-
-    var parsed = types.ExternalChannelConfig{
-        .account_id = try self.allocator.dupe(u8, account_id),
-    };
-
-    if (obj.get("runtime_name")) |runtime_name_value| {
-        if (runtime_name_value == .string) {
-            parsed.runtime_name = try self.allocator.dupe(u8, runtime_name_value.string);
-        }
-    }
-    if (obj.get("transport")) |transport_value| {
-        parsed.transport = try parseExternalTransportConfig(self.allocator, transport_value);
-    }
-    if (obj.get("config")) |config_value| {
-        parsed.plugin_config_json = try std.json.Stringify.valueAlloc(self.allocator, config_value, .{});
-    } else {
-        parsed.plugin_config_json = try self.allocator.dupe(u8, parsed.plugin_config_json);
-    }
-
-    return parsed;
-}
-
-fn parseExternalChannels(self: *Config, channel_value: std.json.Value) ![]const types.ExternalChannelConfig {
-    if (channel_value != .object) return &.{};
-
-    const accounts = try getAllAccountsSorted(self.allocator, channel_value.object);
-    defer if (accounts.len > 0) self.allocator.free(accounts);
-
-    var list: std.ArrayListUnmanaged(types.ExternalChannelConfig) = .empty;
-
-    if (accounts.len == 0) {
-        if (try parseExternalChannelAccount(self, "default", channel_value)) |parsed| {
-            try list.append(self.allocator, parsed);
-        }
-        return if (list.items.len == 0) &.{} else try list.toOwnedSlice(self.allocator);
-    }
-
-    for (accounts) |account| {
-        if (try parseExternalChannelAccount(self, account.id, account.value)) |parsed| {
-            try list.append(self.allocator, parsed);
-        }
-    }
-
-    return if (list.items.len == 0) &.{} else try list.toOwnedSlice(self.allocator);
-}
-
-fn parseSingleAccountChannel(comptime T: type, allocator: std.mem.Allocator, channel_value: std.json.Value) !?T {
-    if (channel_value != .object) return null;
-    const selected = getPreferredAccount(channel_value.object) orelse return null;
-
-    var parsed = parseTypedValue(T, allocator, selected.value) orelse return null;
-    try maybeSetAccountId(T, allocator, &parsed, selected.id);
-    return parsed;
-}
-
 fn parseInlineChannel(comptime T: type, allocator: std.mem.Allocator, channel_value: std.json.Value) ?T {
     if (channel_value != .object) return null;
     return parseTypedValue(T, allocator, channel_value);
@@ -1056,48 +930,24 @@ fn parseChannels(self: *Config, channels_value: std.json.Value) !void {
 
     inline for (std.meta.fields(types.ChannelsConfig)) |field| {
         if (comptime std.mem.eql(u8, field.name, "cli")) continue;
-        if (comptime std.mem.eql(u8, field.name, "external")) {
-            if (channels_obj.get(field.name)) |channel_value| {
-                const parsed = try parseExternalChannels(self, channel_value);
-                if (parsed.len > 0) {
-                    self.channels.external = parsed;
-                }
-            }
-        } else {
-            if (channels_obj.get(field.name)) |channel_value| {
-                switch (@typeInfo(field.type)) {
-                    .pointer => |ptr| {
-                        if (ptr.size == .slice) {
-                            const Elem = ptr.child;
-                            const parsed = try parseMultiAccountChannel(Elem, self.allocator, channel_value);
-                            if (parsed.len > 0) {
-                                @field(self.channels, field.name) = parsed;
-                            }
+        if (channels_obj.get(field.name)) |channel_value| {
+            switch (@typeInfo(field.type)) {
+                .pointer => |ptr| {
+                    if (ptr.size == .slice) {
+                        const Elem = ptr.child;
+                        const parsed = try parseMultiAccountChannel(Elem, self.allocator, channel_value);
+                        if (parsed.len > 0) {
+                            @field(self.channels, field.name) = parsed;
                         }
-                    },
-                    .optional => |opt| {
-                        const Child = opt.child;
-                        const info = @typeInfo(Child);
-                        if (info == .pointer and info.pointer.size == .one) {
-                            // ?*T — heap-allocated single config (e.g. NostrConfig)
-                            const Pointee = info.pointer.child;
-                            if (parseInlineChannel(Pointee, self.allocator, channel_value)) |parsed| {
-                                const ptr = try self.allocator.create(Pointee);
-                                ptr.* = parsed;
-                                @field(self.channels, field.name) = ptr;
-                            }
-                        } else if (comptime @hasField(Child, "account_id")) {
-                            if (try parseSingleAccountChannel(Child, self.allocator, channel_value)) |parsed| {
-                                @field(self.channels, field.name) = parsed;
-                            }
-                        } else {
-                            if (parseInlineChannel(Child, self.allocator, channel_value)) |parsed| {
-                                @field(self.channels, field.name) = parsed;
-                            }
-                        }
-                    },
-                    else => {},
-                }
+                    }
+                },
+                .optional => |opt| {
+                    const Child = opt.child;
+                    if (parseInlineChannel(Child, self.allocator, channel_value)) |parsed| {
+                        @field(self.channels, field.name) = parsed;
+                    }
+                },
+                else => {},
             }
         }
     }
@@ -1828,7 +1678,7 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
         }
     }
 
-    // Tools (including tools.media.audio)
+    // Tools
     if (root.get("tools")) |tl| {
         if (tl == .object) {
             if (tl.object.get("shell_timeout_secs")) |v| {
@@ -1857,45 +1707,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
             }
             if (tl.object.get("trigger_punctuation")) |v| {
                 if (v == .string) self.tools.trigger_punctuation = try self.allocator.dupe(u8, v.string);
-            }
-            // tools.media.audio → self.audio_media
-            if (tl.object.get("media")) |media| {
-                if (media == .object) {
-                    if (media.object.get("audio")) |audio| {
-                        if (audio == .object) {
-                            if (audio.object.get("enabled")) |v| {
-                                if (v == .bool) self.audio_media.enabled = v.bool;
-                            }
-                            if (audio.object.get("language")) |v| {
-                                if (v == .string) self.audio_media.language = try self.allocator.dupe(u8, v.string);
-                            }
-                            // models[0] → provider, model, base_url, language (override)
-                            if (audio.object.get("models")) |models| {
-                                if (models == .array and models.array.items.len > 0) {
-                                    const m0 = models.array.items[0];
-                                    if (m0 == .object) {
-                                        if (m0.object.get("provider")) |v| {
-                                            if (v == .string) self.audio_media.provider = try self.allocator.dupe(u8, v.string);
-                                        }
-                                        if (m0.object.get("model")) |v| {
-                                            if (v == .string) self.audio_media.model = try self.allocator.dupe(u8, v.string);
-                                        }
-                                        if (m0.object.get("base_url")) |v| {
-                                            if (v == .string) self.audio_media.base_url = try self.allocator.dupe(u8, v.string);
-                                        }
-                                        if (m0.object.get("language")) |v| {
-                                            if (v == .string) {
-                                                // Free prior allocation from audio.language if it was set above
-                                                if (self.audio_media.language) |prev| self.allocator.free(prev);
-                                                self.audio_media.language = try self.allocator.dupe(u8, v.string);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -1945,18 +1756,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
                             };
                             if (store.get("sidecar_path")) |v| if (v == .string) {
                                 self.memory.search.store.sidecar_path = try self.allocator.dupe(u8, v.string);
-                            };
-                            if (store.get("qdrant_url")) |v| if (v == .string) {
-                                self.memory.search.store.qdrant_url = try self.allocator.dupe(u8, v.string);
-                            };
-                            if (store.get("qdrant_collection")) |v| if (v == .string) {
-                                self.memory.search.store.qdrant_collection = try self.allocator.dupe(u8, v.string);
-                            };
-                            if (store.get("qdrant_api_key")) |v| if (v == .string) {
-                                self.memory.search.store.qdrant_api_key = try decryptSecretField(self.allocator, self.config_path, v.string);
-                            };
-                            if (store.get("pgvector_table")) |v| if (v == .string) {
-                                self.memory.search.store.pgvector_table = try self.allocator.dupe(u8, v.string);
                             };
                             if (store.get("ann_candidate_multiplier")) |v| if (v == .integer) {
                                 if (v.integer >= 0) {
@@ -2292,68 +2091,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
                 }
             }
 
-            // postgres
-            if (mem.object.get("postgres")) |pg_val| {
-                if (pg_val == .object) {
-                    const pg = pg_val.object;
-                    if (pg.get("url")) |v| if (v == .string) {
-                        self.memory.postgres.url = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (pg.get("schema")) |v| if (v == .string) {
-                        self.memory.postgres.schema = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (pg.get("table")) |v| if (v == .string) {
-                        self.memory.postgres.table = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (pg.get("connect_timeout_secs")) |v| if (v == .integer) {
-                        self.memory.postgres.connect_timeout_secs = @intCast(v.integer);
-                    };
-                }
-            }
-            // redis
-            if (mem.object.get("redis")) |redis_val| {
-                if (redis_val == .object) {
-                    const rd = redis_val.object;
-                    if (rd.get("host")) |v| if (v == .string) {
-                        self.memory.redis.host = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (rd.get("port")) |v| if (v == .integer) {
-                        self.memory.redis.port = @intCast(v.integer);
-                    };
-                    if (rd.get("password")) |v| if (v == .string) {
-                        self.memory.redis.password = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (rd.get("db_index")) |v| if (v == .integer) {
-                        self.memory.redis.db_index = @intCast(v.integer);
-                    };
-                    if (rd.get("key_prefix")) |v| if (v == .string) {
-                        self.memory.redis.key_prefix = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (rd.get("ttl_seconds")) |v| if (v == .integer) {
-                        self.memory.redis.ttl_seconds = @intCast(v.integer);
-                    };
-                }
-            }
-
-            // api
-            if (mem.object.get("api")) |api_val| {
-                if (api_val == .object) {
-                    const api = api_val.object;
-                    if (api.get("url")) |v| if (v == .string) {
-                        self.memory.api.url = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (api.get("api_key")) |v| if (v == .string) {
-                        self.memory.api.api_key = try decryptSecretField(self.allocator, self.config_path, v.string);
-                    };
-                    if (api.get("timeout_ms")) |v| if (v == .integer) {
-                        self.memory.api.timeout_ms = @intCast(v.integer);
-                    };
-                    if (api.get("namespace")) |v| if (v == .string) {
-                        self.memory.api.namespace = try self.allocator.dupe(u8, v.string);
-                    };
-                }
-            }
-
             // retrieval_stages
             if (mem.object.get("retrieval_stages")) |rs_val| {
                 if (rs_val == .object) {
@@ -2472,30 +2209,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
         }
     }
 
-    // A2A (Agent-to-Agent protocol)
-    if (root.get("a2a")) |a2a| {
-        if (a2a == .object) {
-            if (a2a.object.get("enabled")) |v| {
-                if (v == .bool) self.a2a.enabled = v.bool;
-            }
-            if (a2a.object.get("name")) |v| {
-                if (v == .string) self.a2a.name = try self.allocator.dupe(u8, v.string);
-            }
-            if (a2a.object.get("description")) |v| {
-                if (v == .string) self.a2a.description = try self.allocator.dupe(u8, v.string);
-            }
-            if (a2a.object.get("url")) |v| {
-                if (v == .string) self.a2a.url = try self.allocator.dupe(u8, v.string);
-            }
-            if (a2a.object.get("version")) |v| {
-                if (v == .string) self.a2a.version = try self.allocator.dupe(u8, v.string);
-            }
-            if (a2a.object.get("multi_modal")) |v| {
-                if (v == .bool) self.a2a.multi_modal = v.bool;
-            }
-        }
-    }
-
     // Identity
     if (root.get("identity")) |id| {
         if (id == .object) {
@@ -2511,53 +2224,11 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
         }
     }
 
-    // Composio
-    if (root.get("composio")) |comp| {
-        if (comp == .object) {
-            if (comp.object.get("enabled")) |v| {
-                if (v == .bool) self.composio.enabled = v.bool;
-            }
-            if (comp.object.get("api_key")) |v| {
-                if (v == .string) self.composio.api_key = try decryptSecretField(self.allocator, self.config_path, v.string);
-            }
-            if (comp.object.get("entity_id")) |v| {
-                if (v == .string) self.composio.entity_id = try self.allocator.dupe(u8, v.string);
-            }
-        }
-    }
-
     // Secrets
     if (root.get("secrets")) |sec| {
         if (sec == .object) {
             if (sec.object.get("encrypt")) |v| {
                 if (v == .bool) self.secrets.encrypt = v.bool;
-            }
-        }
-    }
-
-    // Browser
-    if (root.get("browser")) |br| {
-        if (br == .object) {
-            if (br.object.get("enabled")) |v| {
-                if (v == .bool) self.browser.enabled = v.bool;
-            }
-            if (br.object.get("backend")) |v| {
-                if (v == .string) self.browser.backend = try self.allocator.dupe(u8, v.string);
-            }
-            if (br.object.get("native_headless")) |v| {
-                if (v == .bool) self.browser.native_headless = v.bool;
-            }
-            if (br.object.get("native_webdriver_url")) |v| {
-                if (v == .string) self.browser.native_webdriver_url = try self.allocator.dupe(u8, v.string);
-            }
-            if (br.object.get("native_chrome_path")) |v| {
-                if (v == .string) self.browser.native_chrome_path = try self.allocator.dupe(u8, v.string);
-            }
-            if (br.object.get("session_name")) |v| {
-                if (v == .string) self.browser.session_name = try self.allocator.dupe(u8, v.string);
-            }
-            if (br.object.get("allowed_domains")) |v| {
-                if (v == .array) self.browser.allowed_domains = try parseStringArray(self.allocator, v.array);
             }
         }
     }
@@ -2588,52 +2259,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
             }
             if (hr.object.get("search_fallback_providers")) |v| {
                 if (v == .array) self.http_request.search_fallback_providers = try parseStringArray(self.allocator, v.array);
-            }
-        }
-    }
-
-    // Hardware
-    if (root.get("hardware")) |hw| {
-        if (hw == .object) {
-            if (hw.object.get("enabled")) |v| {
-                if (v == .bool) self.hardware.enabled = v.bool;
-            }
-            if (hw.object.get("serial_port")) |v| {
-                if (v == .string) self.hardware.serial_port = try self.allocator.dupe(u8, v.string);
-            }
-            if (hw.object.get("baud_rate")) |v| {
-                if (v == .integer) self.hardware.baud_rate = @intCast(v.integer);
-            }
-            if (hw.object.get("probe_target")) |v| {
-                if (v == .string) self.hardware.probe_target = try self.allocator.dupe(u8, v.string);
-            }
-            if (hw.object.get("workspace_datasheets")) |v| {
-                if (v == .bool) self.hardware.workspace_datasheets = v.bool;
-            }
-            if (hw.object.get("transport")) |v| {
-                if (v == .string) {
-                    if (std.mem.eql(u8, v.string, "none")) {
-                        self.hardware.transport = .none;
-                    } else if (std.mem.eql(u8, v.string, "native")) {
-                        self.hardware.transport = .native;
-                    } else if (std.mem.eql(u8, v.string, "serial")) {
-                        self.hardware.transport = .serial;
-                    } else if (std.mem.eql(u8, v.string, "probe")) {
-                        self.hardware.transport = .probe;
-                    }
-                }
-            }
-        }
-    }
-
-    // Peripherals
-    if (root.get("peripherals")) |per| {
-        if (per == .object) {
-            if (per.object.get("enabled")) |v| {
-                if (v == .bool) self.peripherals.enabled = v.bool;
-            }
-            if (per.object.get("datasheet_dir")) |v| {
-                if (v == .string) self.peripherals.datasheet_dir = try self.allocator.dupe(u8, v.string);
             }
         }
     }
@@ -2694,70 +2319,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
                     if (aud.object.get("sign_events")) |v| {
                         if (v == .bool) self.security.audit.sign_events = v.bool;
                     }
-                }
-            }
-        }
-    }
-
-    // Tunnel
-    if (root.get("tunnel")) |tun| {
-        if (tun == .object) {
-            if (tun.object.get("provider")) |v| {
-                if (v == .string) self.tunnel.provider = try self.allocator.dupe(u8, v.string);
-            }
-            // cloudflare sub-config
-            if (tun.object.get("cloudflare")) |cf| {
-                if (cf == .object) {
-                    var cf_cfg = types.CloudflareTunnelConfig{};
-                    if (cf.object.get("token")) |tok| {
-                        if (tok == .string) cf_cfg.token = try decryptSecretField(self.allocator, self.config_path, tok.string);
-                    }
-                    self.tunnel.cloudflare = cf_cfg;
-                }
-            }
-            // ngrok sub-config
-            if (tun.object.get("ngrok")) |ng| {
-                if (ng == .object) {
-                    var ng_cfg = types.NgrokTunnelConfig{};
-                    if (ng.object.get("auth_token")) |tok| {
-                        if (tok == .string) ng_cfg.auth_token = try decryptSecretField(self.allocator, self.config_path, tok.string);
-                    }
-                    if (ng.object.get("domain")) |dom| {
-                        if (dom == .string) ng_cfg.domain = try self.allocator.dupe(u8, dom.string);
-                    }
-                    self.tunnel.ngrok = ng_cfg;
-                }
-            }
-            // tailscale sub-config
-            if (tun.object.get("tailscale")) |ts| {
-                if (ts == .object) {
-                    var ts_cfg = types.TailscaleTunnelConfig{};
-                    if (ts.object.get("funnel")) |fnl| {
-                        if (fnl == .bool) ts_cfg.funnel = fnl.bool;
-                    }
-                    if (ts.object.get("hostname")) |hn| {
-                        if (hn == .string) ts_cfg.hostname = try self.allocator.dupe(u8, hn.string);
-                    }
-                    if (ts.object.get("auth_key")) |ak| {
-                        if (ak == .string) ts_cfg.auth_key = try decryptSecretField(self.allocator, self.config_path, ak.string);
-                    }
-                    self.tunnel.tailscale = ts_cfg;
-                }
-            }
-            // custom sub-config
-            if (tun.object.get("custom")) |cst| {
-                if (cst == .object) {
-                    var cst_cfg = types.CustomTunnelConfig{};
-                    if (cst.object.get("start_command")) |cmd| {
-                        if (cmd == .string) cst_cfg.start_command = try self.allocator.dupe(u8, cmd.string);
-                    }
-                    if (cst.object.get("health_url")) |hu| {
-                        if (hu == .string) cst_cfg.health_url = try self.allocator.dupe(u8, hu.string);
-                    }
-                    if (cst.object.get("url_pattern")) |up| {
-                        if (up == .string) cst_cfg.url_pattern = try self.allocator.dupe(u8, up.string);
-                    }
-                    self.tunnel.custom = cst_cfg;
                 }
             }
         }

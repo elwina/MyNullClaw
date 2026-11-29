@@ -14,18 +14,15 @@ const builtin = @import("builtin");
 const build_options = @import("build_options");
 const config_paths = @import("config_paths.zig");
 const fs_compat = @import("fs_compat.zig");
-const codex_support = @import("codex_support.zig");
 const config_mod = @import("config.zig");
 const net_security = @import("net_security.zig");
 const Config = config_mod.Config;
-const channel_catalog = @import("channel_catalog.zig");
 const provider_names = @import("provider_names.zig");
 const memory_root = @import("memory/root.zig");
 const http_util = @import("http_util.zig");
 const json_util = @import("json_util.zig");
 const util = @import("util.zig");
 const bootstrap_mod = @import("bootstrap/root.zig");
-const gemini_cli_mod = @import("providers/gemini_cli.zig");
 const log = std.log.scoped(.onboard);
 
 // ── Constants ────────────────────────────────────────────────────
@@ -101,13 +98,10 @@ pub const ProviderInfo = struct {
 pub const known_providers = [_]ProviderInfo{
     // --- Tier 1: Major multi-provider gateways ---
     .{ .key = "openrouter", .label = "OpenRouter (multi-provider, recommended)", .default_model = "anthropic/claude-sonnet-4.6", .env_var = "OPENROUTER_API_KEY" },
-    .{ .key = "anthropic", .label = "Anthropic (Claude direct)", .default_model = "claude-opus-4-6", .env_var = "ANTHROPIC_API_KEY" },
     .{ .key = "openai", .label = "OpenAI (GPT direct)", .default_model = "gpt-5.2", .env_var = "OPENAI_API_KEY" },
     .{ .key = "azure", .label = "Azure OpenAI (GPT via Azure)", .default_model = "gpt-5.2-chat", .env_var = "AZURE_OPENAI_API_KEY" },
 
     // --- Tier 2: Major cloud providers (Feb 2026 models) ---
-    .{ .key = "gemini", .label = "Google Gemini", .default_model = "gemini-2.5-pro", .env_var = "GEMINI_API_KEY" },
-    .{ .key = "vertex", .label = "Google Vertex AI (Gemini)", .default_model = "gemini-2.5-pro", .env_var = "VERTEX_API_KEY" },
     .{ .key = "deepseek", .label = "DeepSeek", .default_model = "deepseek-chat", .env_var = "DEEPSEEK_API_KEY" },
     .{ .key = "groq", .label = "Groq (fast inference)", .default_model = "llama-3.3-70b-versatile", .env_var = "GROQ_API_KEY" },
 
@@ -151,14 +145,8 @@ pub const known_providers = [_]ProviderInfo{
     .{ .key = "poe", .label = "Poe", .default_model = "poe-model", .env_var = "POE_API_KEY" },
 
     // --- Tier 9: Local/self-hosted ---
-    .{ .key = "ollama", .label = "Ollama (local CLI)", .default_model = "llama4", .env_var = "API_KEY" },
+    .{ .key = "ollama", .label = "Ollama (local)", .default_model = "llama4", .env_var = "API_KEY" },
     .{ .key = "lm-studio", .label = "LM Studio (local GUI)", .default_model = "local-model", .env_var = "API_KEY" },
-
-    // --- Tier 10: CLI-based providers ---
-    .{ .key = "claude-cli", .label = "Claude CLI (claude code, local)", .default_model = "claude-opus-4-6", .env_var = "ANTHROPIC_API_KEY" },
-    .{ .key = "codex-cli", .label = "Codex CLI (local CLI)", .default_model = codex_support.DEFAULT_CODEX_MODEL, .env_var = "OPENAI_API_KEY" },
-    .{ .key = "openai-codex", .label = "OpenAI Codex (ChatGPT login)", .default_model = codex_support.DEFAULT_CODEX_MODEL, .env_var = "" },
-    .{ .key = "gemini-cli", .label = "Gemini CLI (Google Gemini, local)", .default_model = "gemini-2.0-flash", .env_var = "GEMINI_API_KEY" },
 };
 
 /// Canonicalize provider name (handle aliases).
@@ -190,11 +178,7 @@ fn providerRequiresApiKeyForSetup(provider: []const u8, base_url: ?[]const u8) b
     const canonical = canonicalProviderName(provider);
     if (std.mem.eql(u8, canonical, "ollama") or
         std.mem.eql(u8, canonical, "lm-studio") or
-        std.mem.eql(u8, canonical, "lmstudio") or
-        std.mem.eql(u8, canonical, "claude-cli") or
-        std.mem.eql(u8, canonical, "codex-cli") or
-        std.mem.eql(u8, canonical, "gemini-cli") or
-        std.mem.eql(u8, canonical, "openai-codex"))
+        std.mem.eql(u8, canonical, "lmstudio"))
     {
         return false;
     }
@@ -226,32 +210,6 @@ fn printProviderNextSteps(
         try out.writeAll("       Then type:         Hello!\n");
         try out.writeAll("    3. Gateway:           nullclaw gateway\n");
         try printOpenRouterFreeTierHint(out, canonical);
-        return;
-    }
-
-    if (std.mem.eql(u8, canonical, "openai-codex")) {
-        try out.writeAll("    1. Authenticate:  nullclaw auth login openai-codex\n");
-        try out.writeAll("       Alternative:   nullclaw auth login openai-codex --import-codex\n");
-        try out.writeAll("    2. Interactive chat:  nullclaw agent\n");
-        try out.writeAll("       Then type:         Hello!\n");
-        try out.writeAll("    3. Gateway:       nullclaw gateway\n");
-        return;
-    }
-
-    if (std.mem.eql(u8, canonical, "codex-cli")) {
-        try out.writeAll("    1. Authenticate:  codex login\n");
-        try out.writeAll("    2. Interactive chat:  nullclaw agent\n");
-        try out.writeAll("       Then type:         Hello!\n");
-        try out.writeAll("    3. Gateway:       nullclaw gateway\n");
-        return;
-    }
-
-    if (std.mem.eql(u8, canonical, "gemini-cli")) {
-        try out.writeAll("    1. Authenticate:  gemini\n");
-        try out.writeAll("       Then choose:   Login with Google\n");
-        try out.writeAll("    2. Interactive chat:  nullclaw agent\n");
-        try out.writeAll("       Then type:         Hello!\n");
-        try out.writeAll("    3. Gateway:       nullclaw gateway\n");
         return;
     }
 
@@ -338,34 +296,21 @@ pub const ModelsCacheEntry = struct {
     fetched_at: i64,
 };
 
-const gemini_cli_fallback = [_][]const u8{
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-};
-
 /// Hardcoded fallback models for each provider (used when API fetch fails).
 pub fn fallbackModelsForProvider(provider: []const u8) []const []const u8 {
     const canonical = canonicalProviderName(provider);
     if (std.mem.eql(u8, canonical, "openrouter")) return &openrouter_fallback;
     if (std.mem.eql(u8, canonical, "openai")) return &openai_fallback;
     if (std.mem.eql(u8, canonical, "groq")) return &groq_fallback;
-    if (std.mem.eql(u8, canonical, "anthropic")) return &anthropic_fallback;
-    if (std.mem.eql(u8, canonical, "gemini")) return &gemini_fallback;
-    if (std.mem.eql(u8, canonical, "vertex")) return &vertex_fallback;
     if (std.mem.eql(u8, canonical, "deepseek")) return &deepseek_fallback;
     if (std.mem.eql(u8, canonical, "novita")) return &novita_fallback;
     if (std.mem.eql(u8, canonical, "ollama")) return &ollama_fallback;
-    if (std.mem.eql(u8, canonical, "claude-cli")) return &claude_cli_fallback;
-    if (std.mem.eql(u8, canonical, "codex-cli")) return &codex_support.codex_model_fallbacks;
-    if (std.mem.eql(u8, canonical, "openai-codex")) return &codex_support.codex_model_fallbacks;
-    if (std.mem.eql(u8, canonical, "gemini-cli")) return &gemini_cli_fallback;
 
     // For providers without a curated fallback list, return a single-item fallback
     // based on the onboarding default model for that provider.
     if (providerDefaultFallback(canonical)) |models| return models;
 
-    return &anthropic_fallback;
+    return &openrouter_fallback;
 }
 
 const ProviderFallback = struct {
@@ -413,21 +358,6 @@ const groq_fallback = [_][]const u8{
     "mixtral-8x7b-32768",
     "gemma2-9b-it",
 };
-const anthropic_fallback = [_][]const u8{
-    "claude-opus-4-6",
-    "claude-sonnet-4-6",
-    "claude-haiku-4-5",
-};
-const gemini_fallback = [_][]const u8{
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-};
-const vertex_fallback = [_][]const u8{
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-};
 const deepseek_fallback = [_][]const u8{
     "deepseek-chat",
     "deepseek-reasoner",
@@ -444,10 +374,6 @@ const ollama_fallback = [_][]const u8{
     "phi3",
 };
 
-const claude_cli_fallback = [_][]const u8{
-    "claude-opus-4-6",
-};
-
 const MODELS_DEV_URL = "https://models.dev/api.json";
 const NEARAI_MODELS_URL = "https://cloud-api.near.ai/v1/models";
 const ATLAS_CLOUD_MODELS_URL = "https://api.atlascloud.ai/v1/models";
@@ -458,14 +384,9 @@ const ModelsDevProvider = struct {
 };
 
 const models_dev_providers = [_]ModelsDevProvider{
-    .{ .canonical = "anthropic", .key = "anthropic" },
-    .{ .canonical = "claude-cli", .key = "anthropic" },
     .{ .canonical = "openai", .key = "openai" },
     .{ .canonical = "groq", .key = "groq" },
     .{ .canonical = "deepseek", .key = "deepseek" },
-    .{ .canonical = "gemini", .key = "google" },
-    .{ .canonical = "gemini-cli", .key = "google" },
-    .{ .canonical = "vertex", .key = "google-vertex" },
     .{ .canonical = "z.ai", .key = "zai" },
     .{ .canonical = "glm", .key = "zhipuai" },
     .{ .canonical = "qwen", .key = "alibaba" },
@@ -514,9 +435,6 @@ fn dupeFallbackModels(allocator: std.mem.Allocator, provider: []const u8) ![][]c
 /// Free with: for (models) |m| allocator.free(m); allocator.free(models);
 pub fn fetchModels(allocator: std.mem.Allocator, provider: []const u8, api_key: ?[]const u8, base_url: ?[]const u8) ![][]const u8 {
     const canonical = canonicalProviderName(provider);
-    if (std.mem.eql(u8, canonical, "codex-cli") or std.mem.eql(u8, canonical, "openai-codex")) {
-        return codex_support.loadCodexModels(allocator);
-    }
 
     // Tests must stay deterministic and must not depend on a developer's
     // real ~/.nullclaw cache state.
@@ -548,17 +466,6 @@ pub fn fetchModels(allocator: std.mem.Allocator, provider: []const u8, api_key: 
 pub fn fetchModelsFromApi(allocator: std.mem.Allocator, provider: []const u8, api_key: ?[]const u8, base_url: ?[]const u8) ![][]const u8 {
     const canonical = canonicalProviderName(provider);
 
-    if (std.mem.eql(u8, canonical, "codex-cli") or std.mem.eql(u8, canonical, "openai-codex")) {
-        return codex_support.loadCodexModels(allocator);
-    }
-
-    // For the gemini CLI, prefer local discovery when available, then fall back
-    // to the shared models.dev/static pipeline used by other providers.
-    if (std.mem.eql(u8, canonical, "gemini-cli")) {
-        const dynamic = gemini_cli_mod.GeminiCliProvider.fetchModels(allocator);
-        if (dynamic.len > 0) return dynamic;
-    }
-
     if (fetchModelsFromNativeApi(allocator, canonical, api_key, base_url)) |maybe_models| {
         if (maybe_models) |models| return models;
     } else |err| {
@@ -577,13 +484,8 @@ pub fn fetchModelsFromApi(allocator: std.mem.Allocator, provider: []const u8, ap
 
     // Providers with no models-list API (or purely local catalogs) keep the
     // static fallback path for offline/test use.
-    if (std.mem.eql(u8, canonical, "anthropic") or
-        std.mem.eql(u8, canonical, "gemini") or
-        std.mem.eql(u8, canonical, "gemini-cli") or
-        std.mem.eql(u8, canonical, "vertex") or
-        std.mem.eql(u8, canonical, "deepseek") or
-        std.mem.eql(u8, canonical, "ollama") or
-        std.mem.eql(u8, canonical, "claude-cli"))
+    if (std.mem.eql(u8, canonical, "deepseek") or
+        std.mem.eql(u8, canonical, "ollama"))
     {
         return dupeFallbackModels(allocator, canonical);
     }
@@ -1209,11 +1111,6 @@ pub fn runQuickSetup(allocator: std.mem.Allocator, api_key: ?[]const u8, provide
     try stdout.flush();
 }
 
-/// Main entry point — called from main.zig as `onboard.run(allocator)`.
-pub fn run(allocator: std.mem.Allocator) !void {
-    return runWizard(allocator);
-}
-
 fn ensureSecretsEncryptionEnabled(cfg: *const Config) Config.ValidationError!void {
     if (!cfg.secrets.encrypt) {
         return Config.ValidationError.InsecurePlaintextSecrets;
@@ -1242,161 +1139,6 @@ fn saveConfigWithOnboardErrorMessage(cfg: *const Config, out: *std.Io.Writer) !v
         else => return err,
     };
 }
-
-/// Reconfigure channels and allowlists only (preserves existing config).
-pub fn runChannelsOnly(allocator: std.mem.Allocator) !void {
-    var stdout_buf: [4096]u8 = undefined;
-    var bw = std_compat.fs.File.stdout().writer(&stdout_buf);
-    const stdout = &bw.interface;
-    var input_buf: [512]u8 = undefined;
-    resetStdinLineReader();
-
-    var cfg = Config.load(allocator) catch {
-        try stdout.writeAll("No existing config found. Run `nullclaw onboard` first.\n");
-        try stdout.flush();
-        return error.ConfigNotFound;
-    };
-    defer cfg.deinit();
-    try ensureSecretsEncryptionEnabled(&cfg);
-
-    try stdout.writeAll("Channel setup wizard:\n");
-    const changed = try configureChannelsInteractive(allocator, &cfg, stdout, &input_buf, "");
-    if (changed) {
-        try saveConfigWithOnboardErrorMessage(&cfg, stdout);
-        try stdout.writeAll("Channel configuration saved.\n\n");
-    } else {
-        try stdout.writeAll("No channel changes applied.\n\n");
-    }
-
-    try stdout.writeAll("Channel configuration status:\n\n");
-    for (channel_catalog.known_channels) |meta| {
-        var status_buf: [64]u8 = undefined;
-        const status_text = channel_catalog.statusText(&cfg, meta, &status_buf);
-        try stdout.print("  {s}: {s}\n", .{ meta.label, status_text });
-    }
-    try stdout.writeAll("\nConfig file:\n");
-    try stdout.print("  {s}\n", .{cfg.config_path});
-    try stdout.flush();
-}
-
-const StdinLineReader = struct {
-    pending: [8192]u8 = undefined,
-    pending_len: usize = 0,
-
-    fn reset(self: *StdinLineReader) void {
-        self.pending_len = 0;
-    }
-
-    fn copyLineToOut(out: []u8, raw_line: []const u8) []const u8 {
-        const trimmed = std_compat.mem.trimRight(u8, raw_line, "\r");
-        const copy_len = @min(out.len, trimmed.len);
-        @memcpy(out[0..copy_len], trimmed[0..copy_len]);
-        return out[0..copy_len];
-    }
-
-    fn popLine(self: *StdinLineReader, out: []u8) ?[]const u8 {
-        const nl = std.mem.indexOfScalar(u8, self.pending[0..self.pending_len], '\n') orelse return null;
-        const line = copyLineToOut(out, self.pending[0..nl]);
-
-        const remainder_start = nl + 1;
-        const remainder_len = self.pending_len - remainder_start;
-        std.mem.copyForwards(u8, self.pending[0..remainder_len], self.pending[remainder_start..self.pending_len]);
-        self.pending_len = remainder_len;
-        return line;
-    }
-
-    fn flushRemainder(self: *StdinLineReader, out: []u8) ?[]const u8 {
-        if (self.pending_len == 0) return null;
-        const line = copyLineToOut(out, self.pending[0..self.pending_len]);
-        self.pending_len = 0;
-        return line;
-    }
-};
-
-var stdin_line_reader = StdinLineReader{};
-
-fn resetStdinLineReader() void {
-    stdin_line_reader.reset();
-}
-
-/// Read a line from stdin, trimming trailing newline/carriage return.
-/// Returns null on EOF (Ctrl+D).
-fn readLine(buf: []u8) ?[]const u8 {
-    const stdin = std_compat.fs.File.stdin();
-    while (true) {
-        if (stdin_line_reader.popLine(buf)) |line| return line;
-
-        if (stdin_line_reader.pending_len == stdin_line_reader.pending.len) {
-            // No newline yet and internal buffer is full; return a truncated line
-            // to prevent deadlock on oversized input.
-            return stdin_line_reader.flushRemainder(buf);
-        }
-
-        const read_dst = stdin_line_reader.pending[stdin_line_reader.pending_len..];
-        const n = stdin.read(read_dst) catch return null;
-        if (n == 0) {
-            return stdin_line_reader.flushRemainder(buf);
-        }
-        stdin_line_reader.pending_len += n;
-    }
-}
-
-/// Prompt user with a message, read a line. Returns default_val if input is empty.
-/// Returns null on EOF.
-fn prompt(out: *std.Io.Writer, buf: []u8, message: []const u8, default_val: []const u8) ?[]const u8 {
-    out.writeAll(message) catch return null;
-    out.flush() catch return null;
-    const line = readLine(buf) orelse return null;
-    if (line.len == 0) return default_val;
-    return line;
-}
-
-/// Prompt for a numbered choice (1-based). Returns 0-based index, or default_idx on empty input.
-/// Returns null on EOF.
-fn promptChoice(out: *std.Io.Writer, buf: []u8, max: usize, default_idx: usize) ?usize {
-    out.flush() catch return null;
-    const line = readLine(buf) orelse return null;
-    if (line.len == 0) return default_idx;
-    const num = std.fmt.parseInt(usize, line, 10) catch return default_idx;
-    if (num < 1 or num > max) return default_idx;
-    return num - 1;
-}
-
-const MODEL_PAGE_SIZE: usize = 15;
-
-const ModelWizardInput = union(enum) {
-    use_default,
-    page_next,
-    page_prev,
-    page_index: usize,
-    typed_model: []const u8,
-};
-
-fn parseModelWizardInput(input: []const u8, visible_count: usize) ModelWizardInput {
-    if (input.len == 0) return .use_default;
-
-    if (std.ascii.eqlIgnoreCase(input, "n") or std.ascii.eqlIgnoreCase(input, "next")) {
-        return .page_next;
-    }
-    if (std.ascii.eqlIgnoreCase(input, "p") or std.ascii.eqlIgnoreCase(input, "prev")) {
-        return .page_prev;
-    }
-
-    if (std.fmt.parseInt(usize, input, 10)) |num| {
-        if (num >= 1 and num <= visible_count) {
-            return .{ .page_index = num - 1 };
-        }
-    } else |_| {}
-
-    return .{ .typed_model = input };
-}
-
-const ProviderSelection = struct {
-    key: []const u8,
-    default_model: []const u8,
-    env_var: []const u8,
-    base_url: ?[]const u8 = null,
-};
 
 pub fn appendOrReplaceProviderEntry(
     cfg: *Config,
@@ -1445,43 +1187,6 @@ pub fn appendOrReplaceProviderEntry(
     cfg.providers = entries;
 }
 
-fn promptProviderSelection(
-    allocator: std.mem.Allocator,
-    out: *std.Io.Writer,
-    input_buf: []u8,
-) !?ProviderSelection {
-    try out.writeAll("    Available providers:\n");
-    for (known_providers, 0..) |p, i| {
-        try out.print("      [{d}] {s}\n", .{ i + 1, p.label });
-    }
-    try out.print("      [{d}] Custom OpenAI-compatible provider (custom:https://.../v1)\n", .{known_providers.len + 1});
-    try out.writeAll("    Choice [1]: ");
-    const provider_idx = promptChoice(out, input_buf, known_providers.len + 1, 0) orelse return null;
-
-    if (provider_idx < known_providers.len) {
-        const provider = known_providers[provider_idx];
-        return .{
-            .key = provider.key,
-            .default_model = provider.default_model,
-            .env_var = provider.env_var,
-        };
-    }
-
-    try out.writeAll("    Enter custom base URL (must include version segment, e.g. https://host/v1): ");
-    while (true) {
-        const custom_url = prompt(out, input_buf, "", "") orelse return null;
-        if (isValidCustomProviderUrl(custom_url)) {
-            return .{
-                .key = try std.fmt.allocPrint(allocator, "custom:{s}", .{custom_url}),
-                .default_model = "gpt-5.2",
-                .env_var = "API_KEY",
-                .base_url = try allocator.dupe(u8, custom_url),
-            };
-        }
-        try out.writeAll("    Invalid URL. It must start with http:// or https:// and include a version path like /v1. Try again: ");
-    }
-}
-
 fn isFreeModelId(model_id: []const u8) bool {
     return std.mem.endsWith(u8, model_id, ":free");
 }
@@ -1505,1212 +1210,21 @@ fn selectDefaultFetchedModel(models: []const []const u8, default_model: []const 
     return default_model;
 }
 
-pub const tunnel_options = [_][]const u8{ "none", "cloudflare", "ngrok", "tailscale" };
 pub const autonomy_options = [_][]const u8{ "supervised", "autonomous", "fully_autonomous", "yolo" };
 pub const wizard_memory_backend_order = [_][]const u8{
     "hybrid",
     "sqlite",
-    "kg",
     "markdown",
     "memory",
     "none",
-    "lucid",
-    "redis",
-    "lancedb",
-    "postgres",
-    "api",
 };
-
-fn selectableBackendsForWizard(allocator: std.mem.Allocator) ![]const *const memory_root.BackendDescriptor {
-    var out: std.ArrayListUnmanaged(*const memory_root.BackendDescriptor) = .empty;
-    errdefer out.deinit(allocator);
-
-    for (wizard_memory_backend_order) |name| {
-        if (memory_root.findBackend(name)) |desc| {
-            try out.append(allocator, desc);
-        }
-    }
-
-    if (out.items.len == 0) return error.NoSelectableBackends;
-    return out.toOwnedSlice(allocator);
-}
 
 pub fn memoryProfileForBackend(backend: []const u8) []const u8 {
     if (std.mem.eql(u8, backend, "hybrid")) return "hybrid_keyword";
     if (std.mem.eql(u8, backend, "sqlite")) return "local_keyword";
-    if (std.mem.eql(u8, backend, "kg")) return "local_keyword";
     if (std.mem.eql(u8, backend, "markdown")) return "markdown_only";
-    if (std.mem.eql(u8, backend, "postgres")) return "postgres_keyword";
     if (std.mem.eql(u8, backend, "none")) return "minimal_none";
     return "custom";
-}
-
-pub fn isWizardInteractiveChannel(channel_id: channel_catalog.ChannelId) bool {
-    return switch (channel_id) {
-        .telegram, .discord, .slack, .webhook, .mattermost, .matrix, .signal, .external, .nostr, .max => true,
-        else => false,
-    };
-}
-
-fn appendUniqueIndex(list: *std.ArrayListUnmanaged(usize), allocator: std.mem.Allocator, idx: usize) !void {
-    for (list.items) |existing| {
-        if (existing == idx) return;
-    }
-    try list.append(allocator, idx);
-}
-
-fn findChannelOptionIndex(token: []const u8, options: []const channel_catalog.ChannelMeta) ?usize {
-    if (std.fmt.parseInt(usize, token, 10)) |num| {
-        if (num >= 1 and num <= options.len) return num - 1;
-    } else |_| {}
-
-    for (options, 0..) |meta, idx| {
-        if (std.ascii.eqlIgnoreCase(meta.key, token)) return idx;
-    }
-    return null;
-}
-
-fn configureChannelsInteractive(
-    allocator: std.mem.Allocator,
-    cfg: *Config,
-    out: *std.Io.Writer,
-    input_buf: []u8,
-    prefix: []const u8,
-) !bool {
-    var options: std.ArrayListUnmanaged(channel_catalog.ChannelMeta) = .empty;
-    defer options.deinit(allocator);
-    var manual_only: std.ArrayListUnmanaged([]const u8) = .empty;
-    defer manual_only.deinit(allocator);
-
-    for (channel_catalog.known_channels) |meta| {
-        if (meta.id == .cli) continue;
-        if (!channel_catalog.isBuildEnabled(meta.id)) continue;
-        if (!isWizardInteractiveChannel(meta.id)) {
-            try manual_only.append(allocator, meta.label);
-            continue;
-        }
-        try options.append(allocator, meta);
-    }
-
-    if (options.items.len == 0) {
-        try out.print("{s}No channel backends are enabled in this build.\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}Channel setup:\n", .{prefix});
-    for (options.items, 0..) |meta, idx| {
-        var status_buf: [64]u8 = undefined;
-        const status = channel_catalog.statusText(cfg, meta, &status_buf);
-        try out.print("{s}  [{d}] {s} ({s})\n", .{ prefix, idx + 1, meta.label, status });
-    }
-    if (manual_only.items.len > 0) {
-        try out.print("{s}  Other channels in this build require manual config:", .{prefix});
-        for (manual_only.items) |label| {
-            try out.print(" {s}", .{label});
-        }
-        try out.print("\n", .{});
-    }
-    try out.print("{s}Select channels (comma-separated numbers/keys, Enter to skip): ", .{prefix});
-
-    const selection_input = prompt(out, input_buf, "", "") orelse {
-        try out.print("\n{s}Channel setup aborted.\n", .{prefix});
-        return false;
-    };
-    if (selection_input.len == 0) {
-        try out.print("{s}-> Skipped channel setup.\n", .{prefix});
-        return false;
-    }
-
-    var selected: std.ArrayListUnmanaged(usize) = .empty;
-    defer selected.deinit(allocator);
-
-    var tokens = std.mem.tokenizeAny(u8, selection_input, ", \t");
-    while (tokens.next()) |token| {
-        if (findChannelOptionIndex(token, options.items)) |idx| {
-            try appendUniqueIndex(&selected, allocator, idx);
-        } else {
-            try out.print("{s}  ! Unknown channel '{s}' (ignored)\n", .{ prefix, token });
-        }
-    }
-
-    if (selected.items.len == 0) {
-        try out.print("{s}-> No valid channel selections.\n", .{prefix});
-        return false;
-    }
-
-    var changed = false;
-    for (selected.items) |idx| {
-        const meta = options.items[idx];
-        const configured = try configureSingleChannel(cfg, out, input_buf, prefix, meta);
-        changed = changed or configured;
-    }
-    return changed;
-}
-
-fn configureSingleChannel(
-    cfg: *Config,
-    out: *std.Io.Writer,
-    input_buf: []u8,
-    prefix: []const u8,
-    meta: channel_catalog.ChannelMeta,
-) !bool {
-    return switch (meta.id) {
-        .telegram => configureTelegramChannel(cfg, out, input_buf, prefix),
-        .discord => configureDiscordChannel(cfg, out, input_buf, prefix),
-        .slack => configureSlackChannel(cfg, out, input_buf, prefix),
-        .matrix => configureMatrixChannel(cfg, out, input_buf, prefix),
-        .mattermost => configureMattermostChannel(cfg, out, input_buf, prefix),
-        .signal => configureSignalChannel(cfg, out, input_buf, prefix),
-        .external => configureExternalChannel(cfg, out, input_buf, prefix),
-        .webhook => configureWebhookChannel(cfg, out, input_buf, prefix),
-        .nostr => configureNostrChannel(cfg, out, input_buf, prefix),
-        .max => configureMaxChannel(cfg, out, input_buf, prefix),
-        else => blk: {
-            try out.print("{s}  {s}: interactive setup not implemented yet. Edit {s} manually.\n", .{ prefix, meta.label, cfg.config_path });
-            break :blk false;
-        },
-    };
-}
-
-fn parseTelegramAllowFrom(allocator: std.mem.Allocator, raw: []const u8) ![]const []const u8 {
-    var allow: std.ArrayListUnmanaged([]const u8) = .empty;
-    errdefer {
-        for (allow.items) |entry| allocator.free(entry);
-        allow.deinit(allocator);
-    }
-
-    var tokens = std.mem.tokenizeAny(u8, raw, ", \t");
-    while (tokens.next()) |token| {
-        var normalized = std.mem.trim(u8, token, " \t\r\n");
-        if (normalized.len == 0) continue;
-        if (normalized[0] == '@') {
-            normalized = normalized[1..];
-            if (normalized.len == 0) continue;
-        }
-
-        var exists = false;
-        for (allow.items) |existing| {
-            if (std.ascii.eqlIgnoreCase(existing, normalized)) {
-                exists = true;
-                break;
-            }
-        }
-        if (exists) continue;
-
-        try appendOwnedCopy(allocator, &allow, normalized);
-    }
-
-    if (allow.items.len == 0) {
-        try appendOwnedCopy(allocator, &allow, "*");
-    }
-
-    return allow.toOwnedSlice(allocator);
-}
-
-fn parseWizardTokenList(allocator: std.mem.Allocator, raw: []const u8) ![]const []const u8 {
-    var items: std.ArrayListUnmanaged([]const u8) = .empty;
-    errdefer {
-        for (items.items) |entry| allocator.free(entry);
-        items.deinit(allocator);
-    }
-
-    var tokens = std.mem.tokenizeAny(u8, raw, ", \t");
-    while (tokens.next()) |token| {
-        const trimmed = std.mem.trim(u8, token, " \t\r\n");
-        if (trimmed.len == 0) continue;
-        try appendOwnedCopy(allocator, &items, trimmed);
-    }
-
-    if (items.items.len == 0) return &.{};
-    return try items.toOwnedSlice(allocator);
-}
-
-fn parseWizardJsonConfig(allocator: std.mem.Allocator, raw: []const u8) ![]const u8 {
-    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
-    if (trimmed.len == 0) return try allocator.dupe(u8, "{}");
-
-    var parsed = std.json.parseFromSlice(std.json.Value, allocator, trimmed, .{}) catch return error.InvalidJson;
-    defer parsed.deinit();
-    if (parsed.value != .object) return error.InvalidJson;
-    return std.json.Stringify.valueAlloc(allocator, parsed.value, .{});
-}
-
-fn sanitizeStatePathSegment(allocator: std.mem.Allocator, raw: []const u8) ![]const u8 {
-    var buf: std.ArrayListUnmanaged(u8) = .empty;
-    errdefer buf.deinit(allocator);
-
-    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
-    for (trimmed) |ch| {
-        if (std.ascii.isAlphanumeric(ch) or ch == '_' or ch == '-' or ch == '.') {
-            try buf.append(allocator, ch);
-        } else {
-            try buf.append(allocator, '_');
-        }
-    }
-    if (buf.items.len == 0) {
-        try buf.appendSlice(allocator, "default");
-    }
-    return buf.toOwnedSlice(allocator);
-}
-
-fn configureTelegramChannel(cfg: *Config, out: *std.Io.Writer, input_buf: []u8, prefix: []const u8) !bool {
-    var token_buf: [512]u8 = undefined;
-    try out.print("{s}  Telegram bot token (required, Enter to skip): ", .{prefix});
-    const token = prompt(out, &token_buf, "", "") orelse return false;
-    if (token.len == 0) {
-        try out.print("{s}  -> Telegram skipped\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  Telegram allow_from (username/user_id, comma-separated) [*]: ", .{prefix});
-    const allow_input = prompt(out, input_buf, "", "") orelse return false;
-    const allow_from = try parseTelegramAllowFrom(cfg.allocator, allow_input);
-
-    const accounts = try cfg.allocator.alloc(config_mod.TelegramConfig, 1);
-    accounts[0] = .{
-        .account_id = "default",
-        .bot_token = try cfg.allocator.dupe(u8, token),
-        .allow_from = allow_from,
-    };
-    cfg.channels.telegram = accounts;
-    if (allow_from.len == 1 and std.mem.eql(u8, allow_from[0], "*")) {
-        try out.print("{s}  -> Telegram configured (allow_from=*)\n", .{prefix});
-    } else {
-        try out.print("{s}  -> Telegram configured ({d} allow_from entries)\n", .{ prefix, allow_from.len });
-    }
-    return true;
-}
-
-fn configureDiscordChannel(cfg: *Config, out: *std.Io.Writer, input_buf: []u8, prefix: []const u8) !bool {
-    var token_buf: [512]u8 = undefined;
-    try out.print("{s}  Discord bot token (required, Enter to skip): ", .{prefix});
-    const token = prompt(out, &token_buf, "", "") orelse return false;
-    if (token.len == 0) {
-        try out.print("{s}  -> Discord skipped\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  Discord guild ID (optional): ", .{prefix});
-    const guild_id = prompt(out, input_buf, "", "") orelse return false;
-
-    const accounts = try cfg.allocator.alloc(config_mod.DiscordConfig, 1);
-    accounts[0] = .{
-        .account_id = "default",
-        .token = try cfg.allocator.dupe(u8, token),
-        .guild_id = if (guild_id.len > 0) try cfg.allocator.dupe(u8, guild_id) else null,
-    };
-    cfg.channels.discord = accounts;
-    try out.print("{s}  -> Discord configured\n", .{prefix});
-    return true;
-}
-
-fn configureSlackChannel(cfg: *Config, out: *std.Io.Writer, input_buf: []u8, prefix: []const u8) !bool {
-    var bot_token_buf: [512]u8 = undefined;
-    var app_token_buf: [512]u8 = undefined;
-    try out.print("{s}  Slack bot token (required, Enter to skip): ", .{prefix});
-    const bot_token = prompt(out, &bot_token_buf, "", "") orelse return false;
-    if (bot_token.len == 0) {
-        try out.print("{s}  -> Slack skipped\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  Slack app token (optional, for socket mode): ", .{prefix});
-    const app_token = prompt(out, &app_token_buf, "", "") orelse return false;
-
-    var signing_secret: ?[]const u8 = null;
-    if (app_token.len == 0) {
-        try out.print("{s}  Slack signing secret (optional, for HTTP mode): ", .{prefix});
-        const secret = prompt(out, input_buf, "", "") orelse return false;
-        if (secret.len > 0) signing_secret = try cfg.allocator.dupe(u8, secret);
-    }
-
-    const accounts = try cfg.allocator.alloc(config_mod.SlackConfig, 1);
-    accounts[0] = .{
-        .account_id = "default",
-        .mode = if (app_token.len > 0) .socket else .http,
-        .bot_token = try cfg.allocator.dupe(u8, bot_token),
-        .app_token = if (app_token.len > 0) try cfg.allocator.dupe(u8, app_token) else null,
-        .signing_secret = signing_secret,
-    };
-    cfg.channels.slack = accounts;
-    try out.print("{s}  -> Slack configured\n", .{prefix});
-    return true;
-}
-
-fn configureMattermostChannel(cfg: *Config, out: *std.Io.Writer, input_buf: []u8, prefix: []const u8) !bool {
-    var base_url_buf: [512]u8 = undefined;
-    try out.print("{s}  Mattermost base URL (required, Enter to skip): ", .{prefix});
-    const base_url = prompt(out, &base_url_buf, "", "") orelse return false;
-    if (base_url.len == 0) {
-        try out.print("{s}  -> Mattermost skipped\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  Mattermost bot token (required, Enter to skip): ", .{prefix});
-    const bot_token = prompt(out, input_buf, "", "") orelse return false;
-    if (bot_token.len == 0) {
-        try out.print("{s}  -> Mattermost skipped\n", .{prefix});
-        return false;
-    }
-
-    const accounts = try cfg.allocator.alloc(config_mod.MattermostConfig, 1);
-    accounts[0] = .{
-        .account_id = "default",
-        .bot_token = try cfg.allocator.dupe(u8, bot_token),
-        .base_url = try cfg.allocator.dupe(u8, base_url),
-    };
-    cfg.channels.mattermost = accounts;
-    try out.print("{s}  -> Mattermost configured\n", .{prefix});
-    return true;
-}
-
-fn configureMatrixChannel(cfg: *Config, out: *std.Io.Writer, _: []u8, prefix: []const u8) !bool {
-    var homeserver_buf: [512]u8 = undefined;
-    var access_token_buf: [512]u8 = undefined;
-    var room_id_buf: [512]u8 = undefined;
-    var user_id_buf: [512]u8 = undefined;
-    try out.print("{s}  Matrix homeserver URL (required, Enter to skip): ", .{prefix});
-    const homeserver = prompt(out, &homeserver_buf, "", "") orelse return false;
-    if (homeserver.len == 0) {
-        try out.print("{s}  -> Matrix skipped\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  Matrix access token (required, Enter to skip): ", .{prefix});
-    const access_token = prompt(out, &access_token_buf, "", "") orelse return false;
-    if (access_token.len == 0) {
-        try out.print("{s}  -> Matrix skipped\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  Matrix room ID (required, Enter to skip): ", .{prefix});
-    const room_id = prompt(out, &room_id_buf, "", "") orelse return false;
-    if (room_id.len == 0) {
-        try out.print("{s}  -> Matrix skipped\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  Matrix user ID (optional, for typing indicators): ", .{prefix});
-    const user_id = prompt(out, &user_id_buf, "", "") orelse return false;
-
-    var pantalaimon_buf: [512]u8 = undefined;
-    try out.print("{s}  Pantalaimon proxy URL for E2EE (optional, e.g. http://localhost:8008): ", .{prefix});
-    const pantalaimon = prompt(out, &pantalaimon_buf, "", "") orelse return false;
-
-    const accounts = try cfg.allocator.alloc(config_mod.MatrixConfig, 1);
-    accounts[0] = .{
-        .account_id = "default",
-        .homeserver = try cfg.allocator.dupe(u8, homeserver),
-        .access_token = try cfg.allocator.dupe(u8, access_token),
-        .room_id = try cfg.allocator.dupe(u8, room_id),
-        .user_id = if (user_id.len > 0) try cfg.allocator.dupe(u8, user_id) else null,
-        .pantalaimon_proxy_url = if (pantalaimon.len > 0) try cfg.allocator.dupe(u8, pantalaimon) else null,
-        .allow_from = &[_][]const u8{"*"},
-    };
-    cfg.channels.matrix = accounts;
-    const e2ee_note: []const u8 = if (pantalaimon.len > 0) " + E2EE via pantalaimon" else "";
-    try out.print("{s}  -> Matrix configured (allow_from=*{s})\n", .{ prefix, e2ee_note });
-    return true;
-}
-
-fn configureSignalChannel(cfg: *Config, out: *std.Io.Writer, input_buf: []u8, prefix: []const u8) !bool {
-    var http_url_buf: [512]u8 = undefined;
-    var account_buf: [512]u8 = undefined;
-    try out.print("{s}  Signal daemon URL [http://127.0.0.1:8080]: ", .{prefix});
-    const http_url = prompt(out, &http_url_buf, "", "http://127.0.0.1:8080") orelse return false;
-    if (http_url.len == 0) {
-        try out.print("{s}  -> Signal skipped\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  Signal account (E.164, required, Enter to skip): ", .{prefix});
-    const account = prompt(out, &account_buf, "", "") orelse return false;
-    if (account.len == 0) {
-        try out.print("{s}  -> Signal skipped\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  Ignore attachments? [y/N]: ", .{prefix});
-    const ignore_input = prompt(out, input_buf, "", "n") orelse return false;
-    const ignore_attachments = ignore_input.len > 0 and (ignore_input[0] == 'y' or ignore_input[0] == 'Y');
-
-    const accounts = try cfg.allocator.alloc(config_mod.SignalConfig, 1);
-    accounts[0] = .{
-        .account_id = "default",
-        .http_url = try cfg.allocator.dupe(u8, http_url),
-        .account = try cfg.allocator.dupe(u8, account),
-        .allow_from = &[_][]const u8{"*"},
-        .ignore_attachments = ignore_attachments,
-    };
-    cfg.channels.signal = accounts;
-    try out.print("{s}  -> Signal configured (allow_from=*)\n", .{prefix});
-    return true;
-}
-
-fn configureExternalChannel(cfg: *Config, out: *std.Io.Writer, _: []u8, prefix: []const u8) !bool {
-    var account_id_buf: [128]u8 = undefined;
-    var runtime_name_buf: [128]u8 = undefined;
-    var command_buf: [512]u8 = undefined;
-    var args_buf: [512]u8 = undefined;
-    var timeout_buf: [64]u8 = undefined;
-    var config_buf: [1024]u8 = undefined;
-    var args: []const []const u8 = &.{};
-    var plugin_config_json: ?[]const u8 = null;
-    var committed = false;
-    defer {
-        if (!committed) {
-            for (args) |arg| cfg.allocator.free(arg);
-            if (args.len > 0) cfg.allocator.free(args);
-            if (plugin_config_json) |value| cfg.allocator.free(value);
-        }
-    }
-
-    try out.print("{s}  External account_id [default]: ", .{prefix});
-    const account_id = prompt(out, &account_id_buf, "", "default") orelse return false;
-
-    try out.print("{s}  External runtime_name (required, e.g. whatsapp_web): ", .{prefix});
-    const runtime_name = prompt(out, &runtime_name_buf, "", "") orelse return false;
-    if (!config_mod.ExternalChannelConfig.isValidRuntimeName(runtime_name)) {
-        try out.print("{s}  -> External skipped (invalid runtime_name)\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  External plugin command (required, Enter to skip): ", .{prefix});
-    const command = prompt(out, &command_buf, "", "") orelse return false;
-    if (command.len == 0) {
-        try out.print("{s}  -> External skipped\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  External plugin args (optional, comma/space separated): ", .{prefix});
-    const raw_args = prompt(out, &args_buf, "", "") orelse return false;
-    args = try parseWizardTokenList(cfg.allocator, raw_args);
-
-    try out.print("{s}  External transport.timeout_ms [10000]: ", .{prefix});
-    const timeout_input = prompt(out, &timeout_buf, "", "10000") orelse return false;
-    const timeout_ms = std.fmt.parseInt(u32, timeout_input, 10) catch 10_000;
-    if (!config_mod.ExternalChannelConfig.isValidTimeoutMs(timeout_ms)) {
-        try out.print("{s}  -> External skipped (transport.timeout_ms must be in [1, 600000])\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  External config JSON (optional, object): ", .{prefix});
-    const raw_config = prompt(out, &config_buf, "", "") orelse return false;
-    plugin_config_json = parseWizardJsonConfig(cfg.allocator, raw_config) catch {
-        try out.print("{s}  -> External skipped (config JSON must be a valid object)\n", .{prefix});
-        return false;
-    };
-
-    const config_dir = std_compat.fs.path.dirname(cfg.config_path) orelse ".";
-    const account_segment = try sanitizeStatePathSegment(cfg.allocator, account_id);
-    defer cfg.allocator.free(account_segment);
-    const runtime_segment = try sanitizeStatePathSegment(cfg.allocator, runtime_name);
-    defer cfg.allocator.free(runtime_segment);
-
-    const accounts = try cfg.allocator.alloc(config_mod.ExternalChannelConfig, 1);
-    accounts[0] = .{
-        .account_id = try cfg.allocator.dupe(u8, account_id),
-        .runtime_name = try cfg.allocator.dupe(u8, runtime_name),
-        .transport = .{
-            .command = try cfg.allocator.dupe(u8, command),
-            .args = args,
-            .timeout_ms = timeout_ms,
-        },
-        .plugin_config_json = plugin_config_json.?,
-        .state_dir = try std_compat.fs.path.join(cfg.allocator, &.{ config_dir, "state", "external", runtime_segment, account_segment }),
-    };
-    cfg.channels.external = accounts;
-    committed = true;
-    try out.print("{s}  -> External configured ({s}); add env vars manually in {s} if needed\n", .{
-        prefix,
-        runtime_name,
-        cfg.config_path,
-    });
-    return true;
-}
-
-fn configureWebhookChannel(cfg: *Config, out: *std.Io.Writer, input_buf: []u8, prefix: []const u8) !bool {
-    try out.print("{s}  Webhook port [8080]: ", .{prefix});
-    const port_input = prompt(out, input_buf, "", "8080") orelse return false;
-    const port = std.fmt.parseInt(u16, port_input, 10) catch 8080;
-
-    try out.print("{s}  Webhook secret (optional): ", .{prefix});
-    const secret_input = prompt(out, input_buf, "", "") orelse return false;
-    cfg.channels.webhook = .{
-        .port = port,
-        .secret = if (secret_input.len > 0) try cfg.allocator.dupe(u8, secret_input) else null,
-    };
-    try out.print("{s}  -> Webhook configured\n", .{prefix});
-    return true;
-}
-
-fn configureNostrChannel(cfg: *Config, out: *std.Io.Writer, input_buf: []u8, prefix: []const u8) !bool {
-    try ensureSecretsEncryptionEnabled(cfg);
-
-    const nak_path = "nak";
-
-    // ── Bot keypair ──────────────────────────────────────────────
-    try out.print("{s}  Bot keypair:\n", .{prefix});
-    try out.print("{s}    [Y] Generate new keypair (first-time setup)\n", .{prefix});
-    try out.print("{s}    [n] Import existing nsec1\n", .{prefix});
-    try out.print("{s}  Generate new? [Y/n]: ", .{prefix});
-    const gen_input = prompt(out, input_buf, "", "y") orelse return false;
-    const generate_new = gen_input.len == 0 or gen_input[0] == 'y' or gen_input[0] == 'Y';
-
-    var bot_privkey_hex: ?[]u8 = null;
-    defer if (bot_privkey_hex) |k| cfg.allocator.free(k);
-    var bot_pubkey_hex: ?[]u8 = null;
-    defer if (bot_pubkey_hex) |k| cfg.allocator.free(k);
-
-    if (generate_new) {
-        const argv_gen = [_][]const u8{ nak_path, "key", "generate" };
-        const hex = nakRun(cfg.allocator, &argv_gen) orelse {
-            try out.print("{s}  -> Failed to generate keypair (is nak in PATH?)\n\n", .{prefix});
-            return false;
-        };
-        if (hex.len != 64) {
-            cfg.allocator.free(hex);
-            try out.print("{s}  -> nak key generate returned unexpected output\n\n", .{prefix});
-            return false;
-        }
-        bot_privkey_hex = hex;
-        const argv_pub = [_][]const u8{ nak_path, "key", "public", bot_privkey_hex.? };
-        if (nakRun(cfg.allocator, &argv_pub)) |bph| {
-            bot_pubkey_hex = bph;
-            const argv_enc = [_][]const u8{ nak_path, "encode", "npub", bph };
-            if (nakRun(cfg.allocator, &argv_enc)) |bot_npub| {
-                defer cfg.allocator.free(bot_npub);
-                try out.print("{s}  -> Bot npub: {s}\n", .{ prefix, bot_npub });
-            } else {
-                try out.print("{s}  -> Bot pubkey (hex): {s}\n", .{ prefix, bph });
-            }
-        }
-    } else {
-        try out.print("{s}  Bot nsec1 (paste existing bot identity key): ", .{prefix});
-        const key_input = prompt(out, input_buf, "", "") orelse return false;
-        if (key_input.len == 0) {
-            try out.print("{s}  -> Skipped (no key provided)\n\n", .{prefix});
-            return false;
-        }
-        if (std.mem.startsWith(u8, key_input, "nsec1")) {
-            const argv_dec = [_][]const u8{ nak_path, "decode", key_input };
-            const hex = nakRun(cfg.allocator, &argv_dec) orelse {
-                try out.print("{s}  -> Failed to decode nsec (invalid key?)\n\n", .{prefix});
-                return false;
-            };
-            bot_privkey_hex = hex;
-        } else {
-            bot_privkey_hex = try cfg.allocator.dupe(u8, key_input);
-        }
-        if (bot_privkey_hex) |privhex| {
-            const argv_pub = [_][]const u8{ nak_path, "key", "public", privhex };
-            bot_pubkey_hex = nakRun(cfg.allocator, &argv_pub);
-        }
-    }
-
-    const nostr_mod = @import("channels/nostr.zig");
-    if (bot_pubkey_hex == null or !nostr_mod.NostrChannel.isValidHexKey(bot_pubkey_hex.?)) {
-        try out.print("{s}  -> Failed to derive a valid bot pubkey from the provided key\n\n", .{prefix});
-        return false;
-    }
-
-    // ── Owner pubkey ─────────────────────────────────────────────
-    try out.print("{s}  Your owner pubkey (npub or 64-char hex): ", .{prefix});
-    const owner_input = prompt(out, input_buf, "", "") orelse return false;
-    if (owner_input.len == 0) {
-        try out.print("{s}  -> Skipped (no owner pubkey)\n\n", .{prefix});
-        return false;
-    }
-
-    var owner_hex: ?[]u8 = null;
-    defer if (owner_hex) |k| cfg.allocator.free(k);
-
-    if (std.mem.startsWith(u8, owner_input, "npub1")) {
-        const argv_dec = [_][]const u8{ nak_path, "decode", owner_input };
-        const hex = nakRun(cfg.allocator, &argv_dec) orelse {
-            try out.print("{s}  -> Failed to decode npub (invalid pubkey?)\n\n", .{prefix});
-            return false;
-        };
-        owner_hex = hex;
-    } else {
-        owner_hex = try cfg.allocator.dupe(u8, owner_input);
-    }
-
-    if (!nostr_mod.NostrChannel.isValidHexKey(owner_hex.?)) {
-        try out.print("{s}  -> owner pubkey must be 64-char hex or a valid npub\n\n", .{prefix});
-        return false;
-    }
-
-    const secrets = @import("security/secrets.zig");
-    const config_dir = std_compat.fs.path.dirname(cfg.config_path) orelse ".";
-    const store = secrets.SecretStore.init(config_dir, cfg.secrets.encrypt);
-    const encrypted_key = try store.encryptSecret(cfg.allocator, bot_privkey_hex.?);
-
-    const ns = try cfg.allocator.create(@import("config_types.zig").NostrConfig);
-    ns.* = .{
-        .private_key = encrypted_key,
-        .owner_pubkey = try cfg.allocator.dupe(u8, owner_hex.?),
-        .bot_pubkey = try cfg.allocator.dupe(u8, bot_pubkey_hex.?),
-        .config_dir = config_dir,
-    };
-    cfg.channels.nostr = ns;
-    if (generate_new) {
-        try out.print("{s}  -> Keypair generated and encrypted at rest\n", .{prefix});
-    } else {
-        try out.print("{s}  -> Key encrypted at rest\n", .{prefix});
-    }
-    try out.print("{s}  -> Default relays: relay.damus.io, nos.lol, relay.nostr.band, auth.nostr1.com, relay.primal.net\n", .{prefix});
-    try out.print("{s}  -> Edit config to add: display_name, nip05, lnurl, dm_allowed_pubkeys\n\n", .{prefix});
-    return true;
-}
-
-fn configureMaxChannel(cfg: *Config, out: *std.Io.Writer, _: []u8, prefix: []const u8) !bool {
-    var account_id_buf: [128]u8 = undefined;
-    var token_buf: [512]u8 = undefined;
-    var allow_input_buf: [512]u8 = undefined;
-    var mode_buf: [64]u8 = undefined;
-    var webhook_url_buf: [512]u8 = undefined;
-    var webhook_secret_buf: [256]u8 = undefined;
-    var mention_buf: [32]u8 = undefined;
-
-    try out.print("{s}  Max account_id [default]: ", .{prefix});
-    const account_id_input = prompt(out, &account_id_buf, "", "default") orelse return false;
-    const account_id = if (account_id_input.len == 0) "default" else account_id_input;
-
-    try out.print("{s}  Max bot token (required, Enter to skip): ", .{prefix});
-    const token = prompt(out, &token_buf, "", "") orelse return false;
-    if (token.len == 0) {
-        try out.print("{s}  -> Max skipped\n", .{prefix});
-        return false;
-    }
-
-    try out.print("{s}  Max allow_from (user_id/username, comma-separated) [*]: ", .{prefix});
-    const allow_input = prompt(out, &allow_input_buf, "", "") orelse return false;
-
-    try out.print("{s}  Max receive mode [polling/webhook] (default: polling): ", .{prefix});
-    const mode_input = prompt(out, &mode_buf, "", "polling") orelse return false;
-    const webhook_mode = std.ascii.eqlIgnoreCase(mode_input, "webhook");
-
-    const webhook_url_input = if (webhook_mode) blk: {
-        try out.print("{s}  Max webhook URL (HTTPS, required for webhook mode): ", .{prefix});
-        const raw_url = prompt(out, &webhook_url_buf, "", "") orelse return false;
-        const trimmed_url = std.mem.trim(u8, raw_url, " \t\r\n");
-        if (trimmed_url.len == 0 or !std.mem.startsWith(u8, trimmed_url, "https://")) {
-            try out.print("{s}  -> Max skipped (webhook mode requires HTTPS webhook_url)\n", .{prefix});
-            return false;
-        }
-        break :blk trimmed_url;
-    } else null;
-
-    const webhook_secret_input = if (webhook_mode) blk: {
-        try out.print("{s}  Max webhook secret (optional, recommended): ", .{prefix});
-        const raw_secret = prompt(out, &webhook_secret_buf, "", "") orelse return false;
-        break :blk std.mem.trim(u8, raw_secret, " \t\r\n");
-    } else null;
-
-    try out.print("{s}  Require @mention in group chats? [y/N]: ", .{prefix});
-    const mention_input = prompt(out, &mention_buf, "", "n") orelse return false;
-    const require_mention = mention_input.len > 0 and (mention_input[0] == 'y' or mention_input[0] == 'Y');
-
-    const allow_from = try parseTelegramAllowFrom(cfg.allocator, allow_input);
-    errdefer {
-        for (allow_from) |entry| cfg.allocator.free(entry);
-        cfg.allocator.free(allow_from);
-    }
-
-    var webhook_url: ?[]const u8 = null;
-    errdefer if (webhook_url) |value| cfg.allocator.free(value);
-    var webhook_secret: ?[]const u8 = null;
-    errdefer if (webhook_secret) |value| cfg.allocator.free(value);
-
-    if (webhook_mode) {
-        webhook_url = try cfg.allocator.dupe(u8, webhook_url_input.?);
-        if (webhook_secret_input.?.len > 0) {
-            webhook_secret = try cfg.allocator.dupe(u8, webhook_secret_input.?);
-        }
-    }
-
-    const accounts = try cfg.allocator.alloc(config_mod.MaxConfig, 1);
-    accounts[0] = .{
-        .account_id = try cfg.allocator.dupe(u8, account_id),
-        .bot_token = try cfg.allocator.dupe(u8, token),
-        .allow_from = allow_from,
-        .group_policy = "allowlist",
-        .mode = if (webhook_mode) .webhook else .polling,
-        .webhook_url = webhook_url,
-        .webhook_secret = webhook_secret,
-        .require_mention = require_mention,
-        .streaming = true,
-    };
-    cfg.channels.max = accounts;
-
-    try out.print("{s}  -> Max configured (account_id={s}, mode={s}", .{
-        prefix,
-        account_id,
-        if (webhook_mode) "webhook" else "polling",
-    });
-    if (allow_from.len == 1 and std.mem.eql(u8, allow_from[0], "*")) {
-        try out.print(", allow_from=*", .{});
-    } else {
-        try out.print(", allow_from={d}", .{allow_from.len});
-    }
-    try out.print(")\n", .{});
-    return true;
-}
-
-/// Run a nak subprocess, capture stdout, trim whitespace, return owned slice or null on failure.
-fn nakRun(allocator: std.mem.Allocator, argv: []const []const u8) ?[]u8 {
-    var child = std_compat.process.Child.init(argv, allocator);
-    child.stdout_behavior = .Pipe;
-    child.stderr_behavior = .Ignore;
-    child.spawn() catch return null;
-    const stdout = child.stdout orelse {
-        _ = child.wait() catch {};
-        return null;
-    };
-    var out = std.ArrayListUnmanaged(u8).empty;
-    var buf: [256]u8 = undefined;
-    while (true) {
-        const n = stdout.read(&buf) catch break;
-        if (n == 0) break;
-        out.appendSlice(allocator, buf[0..n]) catch {
-            out.deinit(allocator);
-            _ = child.wait() catch {};
-            return null;
-        };
-    }
-    const term = child.wait() catch {
-        out.deinit(allocator);
-        return null;
-    };
-    switch (term) {
-        .exited => |code| if (code != 0) {
-            out.deinit(allocator);
-            return null;
-        },
-        else => {
-            out.deinit(allocator);
-            return null;
-        },
-    }
-    const raw = out.toOwnedSlice(allocator) catch return null;
-    const trimmed = std_compat.mem.trimRight(u8, raw, " \t\r\n");
-    if (trimmed.len == raw.len) return raw;
-    defer allocator.free(raw);
-    return allocator.dupe(u8, trimmed) catch null;
-}
-
-/// Interactive wizard entry point — runs the full setup interactively.
-pub fn runWizard(allocator: std.mem.Allocator) !void {
-    var stdout_buf: [4096]u8 = undefined;
-    var bw = std_compat.fs.File.stdout().writer(&stdout_buf);
-    const out = &bw.interface;
-    resetStdinLineReader();
-    try out.writeAll(BANNER);
-    try out.writeAll("  Welcome to nullclaw -- the fastest, smallest AI assistant.\n");
-    try out.writeAll("  This wizard will configure your agent.\n\n");
-    try out.flush();
-
-    var input_buf: [512]u8 = undefined;
-
-    // Load existing or create fresh config
-    var cfg = Config.load(allocator) catch try initFreshConfig(allocator);
-    defer cfg.deinit();
-    try ensureSecretsEncryptionEnabled(&cfg);
-
-    // ── Step 1: Provider selection ──
-    try out.writeAll("  Step 1/8: Select a provider\n");
-    const provider_selection = (try promptProviderSelection(cfg.allocator, out, &input_buf)) orelse {
-        try out.writeAll("\n  Aborted.\n");
-        try out.flush();
-        return;
-    };
-    cfg.default_provider = provider_selection.key;
-    if (provider_selection.base_url) |custom_url| {
-        try appendOrReplaceProviderEntry(&cfg, cfg.default_provider, null, custom_url);
-        try out.print("  -> Custom: {s}\n\n", .{custom_url});
-    } else if (findProviderInfoByCanonical(cfg.default_provider)) |info| {
-        try out.print("  -> {s}\n\n", .{info.label});
-    } else {
-        try out.print("  -> {s}\n\n", .{cfg.default_provider});
-    }
-
-    const is_azure_provider = std.mem.eql(u8, canonicalProviderName(cfg.default_provider), "azure");
-
-    var provider_base_url = cfg.getProviderBaseUrl(cfg.default_provider);
-
-    if (is_azure_provider) {
-        var azure_endpoint_buf: [512]u8 = undefined;
-        const default_endpoint = provider_base_url orelse "";
-        if (default_endpoint.len > 0) {
-            try out.print("  Azure OpenAI endpoint [{s}]: ", .{default_endpoint});
-        } else {
-            try out.writeAll("  Azure OpenAI endpoint (e.g., https://your-resource.openai.azure.com): ");
-        }
-        const azure_endpoint = prompt(out, &azure_endpoint_buf, "", default_endpoint) orelse {
-            try out.writeAll("\n  Aborted.\n");
-            try out.flush();
-            return;
-        };
-        if (azure_endpoint.len == 0) {
-            try out.writeAll("\n  Error: Azure OpenAI endpoint is required\n");
-            try out.flush();
-            return;
-        }
-        provider_base_url = try cfg.allocator.dupe(u8, azure_endpoint);
-        try out.writeAll("  Note: Azure OpenAI uses your model name as the deployment name in URLs.\n");
-        try out.writeAll("  Configure your Azure deployment with the same name as your model (e.g., gpt-5.2-chat).\n");
-    }
-
-    // ── Step 2: API key ──
-    const env_hint = provider_selection.env_var;
-    const requires_api_key = providerRequiresApiKeyForSetup(cfg.default_provider, provider_base_url);
-    if (requires_api_key) {
-        try out.print("  Step 2/8: Enter API key (or press Enter to use env var {s}): ", .{env_hint});
-        const api_key_input = prompt(out, &input_buf, "", "") orelse {
-            try out.writeAll("\n  Aborted.\n");
-            try out.flush();
-            return;
-        };
-        if (api_key_input.len > 0) {
-            try appendOrReplaceProviderEntry(&cfg, cfg.default_provider, api_key_input, provider_base_url);
-            try out.writeAll("  -> API key set\n\n");
-        } else {
-            if (is_azure_provider) {
-                try appendOrReplaceProviderEntry(&cfg, cfg.default_provider, null, provider_base_url);
-            }
-            try out.print("  -> Will use ${s} from environment\n\n", .{env_hint});
-        }
-    } else {
-        try out.writeAll("  Step 2/8: Authentication\n");
-        if (std.mem.eql(u8, cfg.default_provider, "openai-codex")) {
-            try out.writeAll("  -> Uses local OAuth tokens from auth.json in your nullclaw config directory or ~/.codex/auth.json\n\n");
-        } else if (std.mem.eql(u8, cfg.default_provider, "codex-cli")) {
-            try out.writeAll("  -> Uses your local Codex CLI login (`codex login`)\n\n");
-        } else if (std.mem.eql(u8, cfg.default_provider, "gemini-cli")) {
-            try out.writeAll("  -> Uses your local Gemini CLI login (`gemini` -> Login with Google)\n\n");
-        } else {
-            try out.writeAll("  -> No API key required for this local provider\n\n");
-        }
-    }
-
-    // ── Step 3: Model (with live fetching) ──
-    const default_model_for_provider = provider_selection.default_model;
-
-    try out.writeAll("  Step 3/8: Select a model\n");
-    try out.writeAll("  Fetching available models...\n");
-    try out.flush();
-
-    // Try to fetch models for both known and custom providers
-    var models_fetched = false;
-    var live_models: []const []const u8 = undefined;
-    var models_to_use: []const []const u8 = undefined;
-
-    const provider_for_fetch = if (std.mem.startsWith(u8, cfg.default_provider, "custom:"))
-        cfg.default_provider["custom:".len..]
-    else
-        cfg.default_provider;
-
-    if (fetchModels(allocator, provider_for_fetch, cfg.defaultProviderKey(), cfg.getProviderBaseUrl(cfg.default_provider))) |models| {
-        models_fetched = true;
-        live_models = models;
-        models_to_use = live_models;
-    } else |_| {
-        try out.writeAll("  Could not fetch models (will use fallback)\n");
-        try out.flush();
-        models_to_use = try dupeFallbackModels(allocator, provider_for_fetch);
-    }
-
-    defer {
-        if (models_fetched) {
-            for (live_models) |m| allocator.free(m);
-            allocator.free(live_models);
-        } else {
-            for (models_to_use) |m| allocator.free(m);
-            allocator.free(models_to_use);
-        }
-    }
-
-    // Show fetched models in pages so operators do not have to type a valid
-    // model name manually just because it was outside the first page.
-    if (models_fetched) {
-        const total_pages = @max(@as(usize, 1), std.math.divCeil(usize, models_to_use.len, MODEL_PAGE_SIZE) catch 1);
-        var page_idx: usize = 0;
-
-        while (true) {
-            const page_start = page_idx * MODEL_PAGE_SIZE;
-            const page_end = @min(page_start + MODEL_PAGE_SIZE, models_to_use.len);
-            const visible_models = models_to_use[page_start..page_end];
-
-            try out.print("  Models page {d}/{d}\n", .{ page_idx + 1, total_pages });
-            for (visible_models, 0..) |m, i| {
-                const is_default = std.mem.eql(u8, m, default_model_for_provider);
-                if (is_default) {
-                    try out.print("    [{d}] {s} (default)\n", .{ i + 1, m });
-                } else {
-                    try out.print("    [{d}] {s}\n", .{ i + 1, m });
-                }
-            }
-            if (total_pages > 1) {
-                if (page_idx + 1 < total_pages and page_idx > 0) {
-                    try out.writeAll("    Type `n` for next page or `p` for previous page\n");
-                } else if (page_idx + 1 < total_pages) {
-                    try out.writeAll("    Type `n` for next page\n");
-                } else if (page_idx > 0) {
-                    try out.writeAll("    Type `p` for previous page\n");
-                }
-            }
-            try out.print("  Choice [1], `n`/`p`, or model name [{s}]: ", .{default_model_for_provider});
-
-            const model_input = prompt(out, &input_buf, "", "") orelse {
-                try out.writeAll("\n  Aborted.\n");
-                try out.flush();
-                return;
-            };
-
-            switch (parseModelWizardInput(model_input, visible_models.len)) {
-                .use_default => {
-                    const selected_default = selectDefaultFetchedModel(models_to_use, default_model_for_provider);
-                    cfg.default_model = try cfg.allocator.dupe(u8, selected_default);
-                    break;
-                },
-                .page_next => {
-                    if (page_idx + 1 < total_pages) {
-                        page_idx += 1;
-                        continue;
-                    }
-                },
-                .page_prev => {
-                    if (page_idx > 0) {
-                        page_idx -= 1;
-                        continue;
-                    }
-                },
-                .page_index => |visible_idx| {
-                    cfg.default_model = try cfg.allocator.dupe(u8, visible_models[visible_idx]);
-                    break;
-                },
-                .typed_model => |typed_model| {
-                    cfg.default_model = try cfg.allocator.dupe(u8, typed_model);
-                    break;
-                },
-            }
-
-            try out.writeAll("  Invalid page navigation for current page; try again.\n");
-        }
-    } else {
-        try out.writeAll("  Enter model name directly:\n");
-        try out.print("  Model name [{s}]: ", .{default_model_for_provider});
-        const model_input = prompt(out, &input_buf, "", "") orelse {
-            try out.writeAll("\n  Aborted.\n");
-            try out.flush();
-            return;
-        };
-        cfg.default_model = try cfg.allocator.dupe(u8, model_input);
-    }
-    try out.print("  -> {s}\n\n", .{cfg.default_model.?});
-
-    while (true) {
-        try out.writeAll("  Add another provider? [y/N]: ");
-        const add_more = prompt(out, &input_buf, "", "n") orelse {
-            try out.writeAll("\n  Aborted.\n");
-            try out.flush();
-            return;
-        };
-        if (add_more.len == 0 or !(add_more[0] == 'y' or add_more[0] == 'Y')) break;
-
-        try out.writeAll("\n  Additional provider setup:\n");
-        const extra_provider = (try promptProviderSelection(cfg.allocator, out, &input_buf)) orelse {
-            try out.writeAll("\n  Aborted.\n");
-            try out.flush();
-            return;
-        };
-
-        const extra_is_azure = std.mem.eql(u8, canonicalProviderName(extra_provider.key), "azure");
-        var extra_base_url: ?[]const u8 = extra_provider.base_url;
-
-        if (extra_is_azure) {
-            var azure_endpoint_buf: [512]u8 = undefined;
-            const default_endpoint = extra_base_url orelse "";
-            if (default_endpoint.len > 0) {
-                try out.print("    Azure OpenAI endpoint [{s}]: ", .{default_endpoint});
-            } else {
-                try out.writeAll("    Azure OpenAI endpoint (e.g., https://your-resource.openai.azure.com): ");
-            }
-            const azure_endpoint = prompt(out, &azure_endpoint_buf, "", default_endpoint) orelse {
-                try out.writeAll("\n  Aborted.\n");
-                try out.flush();
-                return;
-            };
-            if (azure_endpoint.len == 0) {
-                try out.writeAll("\n  Error: Azure OpenAI endpoint is required\n");
-                try out.flush();
-                return;
-            }
-            extra_base_url = try cfg.allocator.dupe(u8, azure_endpoint);
-        }
-
-        if (providerRequiresApiKeyForSetup(extra_provider.key, extra_base_url)) {
-            try out.print("    API key for {s} (or press Enter to use env var {s}): ", .{ extra_provider.key, extra_provider.env_var });
-            const api_key_input = prompt(out, &input_buf, "", "") orelse {
-                try out.writeAll("\n  Aborted.\n");
-                try out.flush();
-                return;
-            };
-            if (api_key_input.len > 0) {
-                try appendOrReplaceProviderEntry(&cfg, extra_provider.key, api_key_input, extra_base_url);
-                try out.writeAll("    -> API key set\n\n");
-            } else {
-                try appendOrReplaceProviderEntry(&cfg, extra_provider.key, null, extra_base_url);
-                try out.print("    -> Will use ${s} from environment\n\n", .{extra_provider.env_var});
-            }
-        } else {
-            try appendOrReplaceProviderEntry(&cfg, extra_provider.key, null, extra_base_url);
-            try out.writeAll("    -> No API key required\n\n");
-        }
-    }
-
-    // ── Step 4: Memory backend ──
-    const backends = try selectableBackendsForWizard(allocator);
-    defer allocator.free(backends);
-    try out.writeAll("  Step 4/8: Memory backend\n");
-    for (backends, 0..) |b, i| {
-        try out.print("    [{d}] {s}\n", .{ i + 1, b.label });
-    }
-    try out.writeAll("  Choice [1]: ");
-    const mem_idx = promptChoice(out, &input_buf, backends.len, 0) orelse {
-        try out.writeAll("\n  Aborted.\n");
-        try out.flush();
-        return;
-    };
-    cfg.memory.backend = backends[mem_idx].name;
-    cfg.memory.profile = memoryProfileForBackend(backends[mem_idx].name);
-    cfg.memory.auto_save = backends[mem_idx].auto_save_default;
-    try out.print("  -> {s}\n\n", .{backends[mem_idx].label});
-
-    // ── Step 5: Tunnel ──
-    try out.writeAll("  Step 5/8: Tunnel\n");
-    try out.writeAll("    [1] none\n    [2] cloudflare\n    [3] ngrok\n    [4] tailscale\n");
-    try out.writeAll("  Choice [1]: ");
-    const tunnel_idx = promptChoice(out, &input_buf, tunnel_options.len, 0) orelse {
-        try out.writeAll("\n  Aborted.\n");
-        try out.flush();
-        return;
-    };
-    cfg.tunnel.provider = tunnel_options[tunnel_idx];
-    try out.print("  -> {s}\n\n", .{tunnel_options[tunnel_idx]});
-
-    // ── Step 6: Autonomy level ──
-    try out.writeAll("  Step 6/8: Autonomy level\n");
-    try out.writeAll("    [1] supervised\n    [2] autonomous\n    [3] fully_autonomous\n    [4] yolo\n");
-    try out.writeAll("  Choice [1]: ");
-    const autonomy_idx = promptChoice(out, &input_buf, autonomy_options.len, 0) orelse {
-        try out.writeAll("\n  Aborted.\n");
-        try out.flush();
-        return;
-    };
-    switch (autonomy_idx) {
-        0 => {
-            cfg.autonomy.level = .supervised;
-            cfg.autonomy.require_approval_for_medium_risk = true;
-            cfg.autonomy.block_high_risk_commands = true;
-            cfg.autonomy.block_medium_risk_commands = true;
-        },
-        1 => {
-            // "autonomous": fully acts, but still blocks medium/high-risk commands.
-            cfg.autonomy.level = .full;
-            cfg.autonomy.require_approval_for_medium_risk = false;
-            cfg.autonomy.block_high_risk_commands = true;
-            cfg.autonomy.block_medium_risk_commands = true;
-        },
-        2 => {
-            // "fully_autonomous": fully acts and does not hard-block medium/high-risk commands.
-            cfg.autonomy.level = .full;
-            cfg.autonomy.require_approval_for_medium_risk = false;
-            cfg.autonomy.block_high_risk_commands = false;
-            cfg.autonomy.block_medium_risk_commands = false;
-        },
-        3 => {
-            // "yolo": bypasses all command-level policy checks.
-            cfg.autonomy.level = .yolo;
-            cfg.autonomy.require_approval_for_medium_risk = false;
-            cfg.autonomy.block_high_risk_commands = false;
-            cfg.autonomy.block_medium_risk_commands = false;
-        },
-        else => {
-            cfg.autonomy.level = .supervised;
-            cfg.autonomy.require_approval_for_medium_risk = true;
-            cfg.autonomy.block_high_risk_commands = true;
-            cfg.autonomy.block_medium_risk_commands = true;
-        },
-    }
-    try out.print("  -> {s}\n\n", .{autonomy_options[autonomy_idx]});
-
-    // ── Step 7: Channels ──
-    try out.writeAll("  Step 7/8: Configure channels now? [Y/n]: ");
-    const chan_input = prompt(out, &input_buf, "", "y") orelse {
-        try out.writeAll("\n  Aborted.\n");
-        try out.flush();
-        return;
-    };
-    if (chan_input.len > 0 and (chan_input[0] == 'y' or chan_input[0] == 'Y')) {
-        _ = try configureChannelsInteractive(allocator, &cfg, out, &input_buf, "  ");
-        try out.writeAll("\n");
-    } else {
-        try out.writeAll("  -> Skipped (CLI enabled by default)\n\n");
-    }
-
-    // ── Step 8: Workspace path ──
-    const default_workspace = cfg.workspace_dir;
-    try out.print("  Step 8/8: Workspace path [{s}]: ", .{default_workspace});
-    const ws_input = prompt(out, &input_buf, "", default_workspace) orelse {
-        try out.writeAll("\n  Aborted.\n");
-        try out.flush();
-        return;
-    };
-    if (ws_input.len > 0) {
-        cfg.workspace_dir = try cfg.allocator.dupe(u8, ws_input);
-        cfg.workspace_dir_override = cfg.workspace_dir;
-    }
-    try out.print("  -> {s}\n\n", .{cfg.workspace_dir});
-
-    // ── Apply ──
-    // Ensure parent config directory and workspace directory exist
-    if (std_compat.fs.path.dirname(cfg.workspace_dir)) |parent| {
-        std_compat.fs.makeDirAbsolute(parent) catch |err| switch (err) {
-            error.PathAlreadyExists => {},
-            else => return err,
-        };
-    }
-    std_compat.fs.makeDirAbsolute(cfg.workspace_dir) catch |err| switch (err) {
-        error.PathAlreadyExists => {},
-        else => return err,
-    };
-
-    // Scaffold workspace files
-    try scaffoldWorkspaceForConfig(allocator, &cfg, &ProjectContext{});
-
-    // Save config
-    try saveConfigWithOnboardErrorMessage(&cfg, out);
-
-    // Print summary
-    try out.writeAll("  ── Configuration complete ──\n\n");
-    try out.print("  [OK] Provider:   {s}\n", .{cfg.default_provider});
-    if (cfg.default_model) |m| {
-        try out.print("  [OK] Model:      {s}\n", .{m});
-    }
-    try out.print("  [OK] API Key:    {s}\n", .{if (requires_api_key)
-        (if (cfg.defaultProviderKey() != null) "set" else "from environment")
-    else
-        "not required"});
-    try out.print("  [OK] Memory:     {s}\n", .{cfg.memory.backend});
-    try out.print("  [OK] Tunnel:     {s}\n", .{cfg.tunnel.provider});
-    try out.print("  [OK] Workspace:  {s}\n", .{cfg.workspace_dir});
-    try out.print("  [OK] Config:     {s}\n", .{cfg.config_path});
-    try out.writeAll("\n  Next steps:\n");
-    try printProviderNextSteps(out, cfg.default_provider, provider_selection.env_var, requires_api_key, cfg.defaultProviderKey() != null);
-    try out.writeAll("\n");
-    try out.flush();
 }
 
 // ── Models refresh ──────────────────────────────────────────────
@@ -3093,7 +1607,7 @@ fn writeIfMissing(allocator: std.mem.Allocator, dir: []const u8, filename: []con
 /// Write-if-missing with optional BootstrapProvider routing.
 /// When a provider is set, stores the content through the provider only.
 /// File-based providers (hybrid/markdown) write to disk themselves;
-/// memory-based providers (sqlite, postgres, …) store in the backend.
+/// memory-based providers (sqlite, …) store in the backend.
 fn storeOrWriteIfMissing(
     allocator: std.mem.Allocator,
     dir: []const u8,
@@ -3517,7 +2031,6 @@ test "canonicalProviderName handles aliases" {
 }
 
 test "defaultModelForProvider returns known models" {
-    try std.testing.expectEqualStrings("claude-opus-4-6", defaultModelForProvider("anthropic"));
     try std.testing.expectEqualStrings("gpt-5.2", defaultModelForProvider("openai"));
     try std.testing.expectEqualStrings("gpt-5.2-chat", defaultModelForProvider("azure"));
     try std.testing.expectEqualStrings("deepseek-chat", defaultModelForProvider("deepseek"));
@@ -3529,8 +2042,6 @@ test "defaultModelForProvider returns known models" {
     try std.testing.expectEqualStrings("mimo-v2-pro", defaultModelForProvider("xiaomi"));
     try std.testing.expectEqualStrings("mimo-v2-pro", defaultModelForProvider("mimo"));
     try std.testing.expectEqualStrings("llama4", defaultModelForProvider("ollama"));
-    try std.testing.expectEqualStrings(codex_support.DEFAULT_CODEX_MODEL, defaultModelForProvider("codex-cli"));
-    try std.testing.expectEqualStrings(codex_support.DEFAULT_CODEX_MODEL, defaultModelForProvider("openai-codex"));
 }
 
 test "defaultModelForProvider falls back for unknown" {
@@ -3539,7 +2050,6 @@ test "defaultModelForProvider falls back for unknown" {
 
 test "providerEnvVar known providers" {
     try std.testing.expectEqualStrings("OPENROUTER_API_KEY", providerEnvVar("openrouter"));
-    try std.testing.expectEqualStrings("ANTHROPIC_API_KEY", providerEnvVar("anthropic"));
     try std.testing.expectEqualStrings("OPENAI_API_KEY", providerEnvVar("openai"));
     try std.testing.expectEqualStrings("AZURE_OPENAI_API_KEY", providerEnvVar("azure"));
     try std.testing.expectEqualStrings("NEARAI_API_KEY", providerEnvVar("nearai"));
@@ -3563,13 +2073,9 @@ test "providerEnvVar unknown falls back" {
     try std.testing.expectEqualStrings("API_KEY", providerEnvVar("some-new-provider"));
 }
 
-test "providerRequiresApiKeyForSetup marks local and OAuth providers as keyless" {
+test "providerRequiresApiKeyForSetup marks local providers as keyless" {
     try std.testing.expect(!providerRequiresApiKeyForSetup("ollama", null));
     try std.testing.expect(!providerRequiresApiKeyForSetup("lm-studio", null));
-    try std.testing.expect(!providerRequiresApiKeyForSetup("claude-cli", null));
-    try std.testing.expect(!providerRequiresApiKeyForSetup("gemini-cli", null));
-    try std.testing.expect(!providerRequiresApiKeyForSetup("codex-cli", null));
-    try std.testing.expect(!providerRequiresApiKeyForSetup("openai-codex", null));
     // Regression: local-network compatible endpoints should not require API keys.
     try std.testing.expect(!providerRequiresApiKeyForSetup("custom:http://127.0.0.1:8080/v1", "http://127.0.0.1:8080/v1"));
     try std.testing.expect(!providerRequiresApiKeyForSetup("custom:http://100.64.0.1:8080/v1", "http://100.64.0.1:8080/v1"));
@@ -3600,112 +2106,12 @@ test "selectableBackends returns enabled backends" {
     }
 }
 
-test "selectableBackendsForWizard prioritizes hybrid and keeps api last" {
-    const backends = try selectableBackendsForWizard(std.testing.allocator);
-    defer std.testing.allocator.free(backends);
-
-    if (memory_root.findBackend("hybrid") != null) {
-        try std.testing.expectEqualStrings("hybrid", backends[0].name);
-    }
-    if (memory_root.findBackend("hybrid") != null and memory_root.findBackend("sqlite") != null and backends.len >= 2) {
-        try std.testing.expectEqualStrings("sqlite", backends[1].name);
-    }
-    if (memory_root.findBackend("api") != null) {
-        try std.testing.expectEqualStrings("api", backends[backends.len - 1].name);
-    }
-}
-
 test "memoryProfileForBackend maps common backends" {
     try std.testing.expectEqualStrings("hybrid_keyword", memoryProfileForBackend("hybrid"));
     try std.testing.expectEqualStrings("local_keyword", memoryProfileForBackend("sqlite"));
-    try std.testing.expectEqualStrings("local_keyword", memoryProfileForBackend("kg"));
     try std.testing.expectEqualStrings("markdown_only", memoryProfileForBackend("markdown"));
-    try std.testing.expectEqualStrings("postgres_keyword", memoryProfileForBackend("postgres"));
     try std.testing.expectEqualStrings("minimal_none", memoryProfileForBackend("none"));
-    try std.testing.expectEqualStrings("custom", memoryProfileForBackend("api"));
     try std.testing.expectEqualStrings("custom", memoryProfileForBackend("memory"));
-    try std.testing.expectEqualStrings("custom", memoryProfileForBackend("redis"));
-}
-
-test "isWizardInteractiveChannel includes supported onboarding channels" {
-    try std.testing.expect(isWizardInteractiveChannel(.telegram));
-    try std.testing.expect(isWizardInteractiveChannel(.slack));
-    try std.testing.expect(isWizardInteractiveChannel(.matrix));
-    try std.testing.expect(isWizardInteractiveChannel(.signal));
-    try std.testing.expect(isWizardInteractiveChannel(.external));
-    try std.testing.expect(isWizardInteractiveChannel(.nostr));
-    try std.testing.expect(isWizardInteractiveChannel(.max));
-    try std.testing.expect(!isWizardInteractiveChannel(.whatsapp));
-}
-
-test "parseWizardJsonConfig normalizes valid object payload" {
-    const config_json = try parseWizardJsonConfig(std.testing.allocator, " { \"bridge_url\": \"http://127.0.0.1:3301\" } ");
-    defer std.testing.allocator.free(config_json);
-
-    try std.testing.expectEqualStrings("{\"bridge_url\":\"http://127.0.0.1:3301\"}", config_json);
-}
-
-test "parseWizardJsonConfig rejects scalar payload" {
-    try std.testing.expectError(error.InvalidJson, parseWizardJsonConfig(std.testing.allocator, "\"nope\""));
-}
-
-test "parseTelegramAllowFrom defaults to wildcard" {
-    const allow = try parseTelegramAllowFrom(std.testing.allocator, "");
-    defer {
-        for (allow) |entry| std.testing.allocator.free(entry);
-        std.testing.allocator.free(allow);
-    }
-    try std.testing.expectEqual(@as(usize, 1), allow.len);
-    try std.testing.expectEqualStrings("*", allow[0]);
-}
-
-test "parseTelegramAllowFrom normalizes, deduplicates and strips @" {
-    const allow = try parseTelegramAllowFrom(std.testing.allocator, " @Alice, alice  12345, @bob ");
-    defer {
-        for (allow) |entry| std.testing.allocator.free(entry);
-        std.testing.allocator.free(allow);
-    }
-    try std.testing.expectEqual(@as(usize, 3), allow.len);
-    try std.testing.expectEqualStrings("Alice", allow[0]);
-    try std.testing.expectEqualStrings("12345", allow[1]);
-    try std.testing.expectEqualStrings("bob", allow[2]);
-}
-
-test "StdinLineReader popLine handles chunked multi-line input" {
-    var reader = StdinLineReader{};
-    var out: [64]u8 = undefined;
-
-    const chunk1 = "first\nsecond";
-    @memcpy(reader.pending[0..chunk1.len], chunk1);
-    reader.pending_len = chunk1.len;
-
-    const line1 = reader.popLine(&out) orelse return error.TestUnexpectedResult;
-    try std.testing.expectEqualStrings("first", line1);
-    try std.testing.expect(reader.popLine(&out) == null);
-
-    const chunk2 = "\nthird\r\n";
-    @memcpy(reader.pending[reader.pending_len .. reader.pending_len + chunk2.len], chunk2);
-    reader.pending_len += chunk2.len;
-
-    const line2 = reader.popLine(&out) orelse return error.TestUnexpectedResult;
-    try std.testing.expectEqualStrings("second", line2);
-    const line3 = reader.popLine(&out) orelse return error.TestUnexpectedResult;
-    try std.testing.expectEqualStrings("third", line3);
-    try std.testing.expect(reader.popLine(&out) == null);
-}
-
-test "StdinLineReader flushRemainder returns final unterminated line" {
-    var reader = StdinLineReader{};
-    var out: [32]u8 = undefined;
-
-    const tail = "last-line\r";
-    @memcpy(reader.pending[0..tail.len], tail);
-    reader.pending_len = tail.len;
-
-    const line = reader.flushRemainder(&out) orelse return error.TestUnexpectedResult;
-    try std.testing.expectEqualStrings("last-line", line);
-    try std.testing.expectEqual(@as(usize, 0), reader.pending_len);
-    try std.testing.expect(reader.flushRemainder(&out) == null);
 }
 
 test "BANNER contains descriptive text" {
@@ -4361,18 +2767,6 @@ test "resolveMemoryBackendForQuickSetup validates enabled, disabled and unknown 
     }
 }
 
-test "defaultModelForProvider gemini via alias" {
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("google"));
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("google-gemini"));
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("gemini"));
-}
-
-test "defaultModelForProvider vertex aliases" {
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("vertex"));
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("vertex-ai"));
-    try std.testing.expectEqualStrings("gemini-2.5-pro", defaultModelForProvider("google-vertex"));
-}
-
 test "defaultModelForProvider groq" {
     try std.testing.expectEqualStrings("llama-3.3-70b-versatile", defaultModelForProvider("groq"));
 }
@@ -4427,56 +2821,6 @@ test "printProviderNextSteps warns about OpenRouter free-tier defaults" {
     const rendered = aw.writer.buffer[0..aw.writer.end];
     try std.testing.expect(std.mem.indexOf(u8, rendered, "`:free` model") != null);
     try std.testing.expect(std.mem.indexOf(u8, rendered, "rate-limit errors") != null);
-}
-
-test "printProviderNextSteps keeps openai-codex auth flow and interactive chat" {
-    var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
-    defer aw.deinit();
-
-    try printProviderNextSteps(&aw.writer, "openai-codex", "", false, false);
-
-    const rendered = aw.writer.buffer[0..aw.writer.end];
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "nullclaw auth login openai-codex") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "--import-codex") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "nullclaw agent -m") == null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "Interactive chat:  nullclaw agent") != null);
-}
-
-test "printProviderNextSteps keeps codex-cli auth flow and interactive chat" {
-    var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
-    defer aw.deinit();
-
-    try printProviderNextSteps(&aw.writer, "codex-cli", "OPENAI_API_KEY", false, false);
-
-    const rendered = aw.writer.buffer[0..aw.writer.end];
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "codex login") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "nullclaw agent -m") == null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "Interactive chat:  nullclaw agent") != null);
-}
-
-test "printProviderNextSteps keeps gemini-cli auth flow and interactive chat" {
-    var aw: std.Io.Writer.Allocating = .init(std.testing.allocator);
-    defer aw.deinit();
-
-    try printProviderNextSteps(&aw.writer, "gemini-cli", "GEMINI_API_KEY", false, false);
-
-    const rendered = aw.writer.buffer[0..aw.writer.end];
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "Authenticate:  gemini") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "Login with Google") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "nullclaw agent -m") == null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "Interactive chat:  nullclaw agent") != null);
-}
-
-test "providerEnvVar gemini aliases" {
-    try std.testing.expectEqualStrings("GEMINI_API_KEY", providerEnvVar("gemini"));
-    try std.testing.expectEqualStrings("GEMINI_API_KEY", providerEnvVar("google"));
-    try std.testing.expectEqualStrings("GEMINI_API_KEY", providerEnvVar("google-gemini"));
-}
-
-test "providerEnvVar vertex aliases" {
-    try std.testing.expectEqualStrings("VERTEX_API_KEY", providerEnvVar("vertex"));
-    try std.testing.expectEqualStrings("VERTEX_API_KEY", providerEnvVar("vertex-ai"));
-    try std.testing.expectEqualStrings("VERTEX_API_KEY", providerEnvVar("google-vertex"));
 }
 
 test "providerEnvVar deepseek" {
@@ -4566,23 +2910,6 @@ test "selectableBackends has expected backends" {
 
 // ── Wizard helper tests ─────────────────────────────────────────
 
-test "readLine returns null on empty read" {
-    // readLine reads from actual stdin which returns 0 bytes in tests (EOF)
-    // This tests the null-on-EOF path
-    var buf: [64]u8 = undefined;
-    // We can't test stdin directly in unit tests, but we can validate
-    // the function signature and constants
-    _ = &buf;
-}
-
-test "tunnel_options has 4 entries" {
-    try std.testing.expect(tunnel_options.len == 4);
-    try std.testing.expectEqualStrings("none", tunnel_options[0]);
-    try std.testing.expectEqualStrings("cloudflare", tunnel_options[1]);
-    try std.testing.expectEqualStrings("ngrok", tunnel_options[2]);
-    try std.testing.expectEqualStrings("tailscale", tunnel_options[3]);
-}
-
 test "autonomy_options has 4 entries" {
     try std.testing.expect(autonomy_options.len == 4);
     try std.testing.expectEqualStrings("supervised", autonomy_options[0]);
@@ -4622,38 +2949,6 @@ test "buildModelsRefreshFetchOptions sets output budget for large provider catal
     try std.testing.expectEqual(@as(usize, MODELS_REFRESH_MAX_OUTPUT_BYTES), options.max_output_bytes);
     try std.testing.expect(options.max_output_bytes > 400_000);
 }
-
-test "known_providers includes gemini-cli" {
-    for (known_providers) |provider| {
-        if (std.mem.eql(u8, provider.key, "gemini-cli")) return;
-    }
-    return error.TestUnexpectedResult;
-}
-
-test "findChannelOptionIndex supports number and key" {
-    const options = [_]channel_catalog.ChannelMeta{
-        .{ .id = .telegram, .key = "telegram", .label = "Telegram", .configured_message = "Telegram configured", .listener_mode = .polling },
-        .{ .id = .discord, .key = "discord", .label = "Discord", .configured_message = "Discord configured", .listener_mode = .gateway_loop },
-        .{ .id = .max, .key = "max", .label = "Max", .configured_message = "Max configured", .listener_mode = .polling },
-    };
-
-    try std.testing.expectEqual(@as(?usize, 0), findChannelOptionIndex("1", &options));
-    try std.testing.expectEqual(@as(?usize, 1), findChannelOptionIndex("discord", &options));
-    try std.testing.expectEqual(@as(?usize, 2), findChannelOptionIndex("max", &options));
-    try std.testing.expect(findChannelOptionIndex("unknown", &options) == null);
-}
-
-test "wizard maps autonomy index to enum correctly" {
-    // Verify the mapping used in runWizard
-    const Config2 = @import("config.zig");
-    const mapping = [_]Config2.AutonomyLevel{ .supervised, .full, .full, .yolo };
-    try std.testing.expect(mapping[0] == .supervised);
-    try std.testing.expect(mapping[1] == .full);
-    try std.testing.expect(mapping[2] == .full);
-    try std.testing.expect(mapping[3] == .yolo);
-}
-
-// ── New template tests ──────────────────────────────────────────
 
 test "soulTemplate contains personality" {
     const tmpl = try soulTemplate(std.testing.allocator, &ProjectContext{});
@@ -4745,45 +3040,18 @@ test "fallbackModelsForProvider returns models for known providers" {
     const oai_models = fallbackModelsForProvider("openai");
     try std.testing.expect(oai_models.len >= 3);
 
-    const anth_models = fallbackModelsForProvider("anthropic");
-    try std.testing.expect(anth_models.len >= 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", anth_models[0]);
-
     const groq_models = fallbackModelsForProvider("groq");
     try std.testing.expect(groq_models.len >= 2);
 
-    const gemini_models = fallbackModelsForProvider("gemini");
-    try std.testing.expect(gemini_models.len >= 2);
-    const vertex_models = fallbackModelsForProvider("vertex");
-    try std.testing.expect(vertex_models.len >= 2);
-
-    const claude_cli_models = fallbackModelsForProvider("claude-cli");
-    try std.testing.expect(claude_cli_models.len >= 1);
-    try std.testing.expectEqualStrings("claude-opus-4-6", claude_cli_models[0]);
-
-    const codex_cli_models = fallbackModelsForProvider("codex-cli");
-    try std.testing.expect(codex_cli_models.len >= 1);
-    try std.testing.expectEqualStrings(codex_support.DEFAULT_CODEX_MODEL, codex_cli_models[0]);
-
-    const openai_codex_models = fallbackModelsForProvider("openai-codex");
-    try std.testing.expect(openai_codex_models.len >= 1);
-    try std.testing.expectEqualStrings(codex_support.DEFAULT_CODEX_MODEL, openai_codex_models[0]);
+    const deepseek_models = fallbackModelsForProvider("deepseek");
+    try std.testing.expect(deepseek_models.len >= 2);
+    try std.testing.expectEqualStrings("deepseek-chat", deepseek_models[0]);
 }
 
-test "fallbackModelsForProvider handles aliases" {
-    const models = fallbackModelsForProvider("google");
-    try std.testing.expect(models.len >= 2);
-    try std.testing.expectEqualStrings("gemini-2.5-pro", models[0]);
-
-    const vertex_models = fallbackModelsForProvider("vertex-ai");
-    try std.testing.expect(vertex_models.len >= 2);
-    try std.testing.expectEqualStrings("gemini-2.5-pro", vertex_models[0]);
-}
-
-test "fallbackModelsForProvider unknown returns anthropic fallback" {
+test "fallbackModelsForProvider unknown returns openrouter fallback" {
     const models = fallbackModelsForProvider("some-unknown-provider");
     try std.testing.expect(models.len >= 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", models[0]);
+    try std.testing.expectEqualStrings("anthropic/claude-sonnet-4.6", models[0]);
 }
 
 test "fallbackModelsForProvider uses provider defaults for uncataloged providers" {
@@ -4826,29 +3094,6 @@ test "parseModelIds extracts IDs from OpenRouter-style response and sorts them" 
     try std.testing.expectEqualStrings("anthropic/claude-3", models[0]);
     try std.testing.expectEqualStrings("meta/llama-3", models[1]);
     try std.testing.expectEqualStrings("openai/gpt-4", models[2]);
-}
-
-test "parseModelWizardInput handles paging commands and selections" {
-    try std.testing.expect(parseModelWizardInput("", 5) == .use_default);
-    try std.testing.expect(parseModelWizardInput("n", 5) == .page_next);
-    try std.testing.expect(parseModelWizardInput("NEXT", 5) == .page_next);
-    try std.testing.expect(parseModelWizardInput("p", 5) == .page_prev);
-    try std.testing.expect(parseModelWizardInput("prev", 5) == .page_prev);
-
-    switch (parseModelWizardInput("3", 5)) {
-        .page_index => |idx| try std.testing.expectEqual(@as(usize, 2), idx),
-        else => return error.TestUnexpectedResult,
-    }
-
-    switch (parseModelWizardInput("17", 5)) {
-        .typed_model => |name| try std.testing.expectEqualStrings("17", name),
-        else => return error.TestUnexpectedResult,
-    }
-
-    switch (parseModelWizardInput("moonshotai/kimi-k2.5", 5)) {
-        .typed_model => |name| try std.testing.expectEqualStrings("moonshotai/kimi-k2.5", name),
-        else => return error.TestUnexpectedResult,
-    }
 }
 
 test "sortModelIds places free models first and keeps alphabetical order" {
@@ -5119,7 +3364,7 @@ test "modelsCacheProviderKey keeps public catalog separate from native listings"
 
     const anthropic_key = try modelsCacheProviderKey(std.testing.allocator, "anthropic", null, null);
     defer std.testing.allocator.free(anthropic_key);
-    try std.testing.expectEqualStrings("anthropic@models.dev", anthropic_key);
+    try std.testing.expectEqualStrings("anthropic", anthropic_key);
 
     const base_url_key = try modelsCacheProviderKey(std.testing.allocator, "my-gateway", null, "http://127.0.0.1:8080/v1");
     defer std.testing.allocator.free(base_url_key);
@@ -5216,33 +3461,32 @@ test "loadModelsWithCache falls back on fetch failure" {
     try std.testing.expectEqualStrings("gpt-5.2", models[0]);
 }
 
-test "loadModelsWithCache returns models for anthropic" {
+test "loadModelsWithCache returns models for deepseek" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
     const base = try @import("compat").fs.Dir.wrap(tmp.dir).realpathAlloc(std.testing.allocator, ".");
     defer std.testing.allocator.free(base);
 
-    const models = try loadModelsWithCache(std.testing.allocator, base, "anthropic", null, null);
-    // Anthropic returns hardcoded models (allocated copies)
+    const models = try loadModelsWithCache(std.testing.allocator, base, "deepseek", null, null);
+    // DeepSeek returns hardcoded models (allocated copies)
     defer {
         for (models) |m| std.testing.allocator.free(m);
         std.testing.allocator.free(models);
     }
-    try std.testing.expect(models.len == 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", models[0]);
+    try std.testing.expect(models.len == 2);
+    try std.testing.expectEqualStrings("deepseek-chat", models[0]);
 }
 
-test "fetchModelsFromApi returns hardcoded for anthropic" {
-    const models = try fetchModelsFromApi(std.testing.allocator, "anthropic", null, null);
+test "fetchModelsFromApi returns hardcoded for deepseek" {
+    const models = try fetchModelsFromApi(std.testing.allocator, "deepseek", null, null);
     defer {
         for (models) |m| std.testing.allocator.free(m);
         std.testing.allocator.free(models);
     }
-    try std.testing.expect(models.len == 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", models[0]);
-    try std.testing.expectEqualStrings("claude-sonnet-4-6", models[1]);
-    try std.testing.expectEqualStrings("claude-haiku-4-5", models[2]);
+    try std.testing.expect(models.len == 2);
+    try std.testing.expectEqualStrings("deepseek-chat", models[0]);
+    try std.testing.expectEqualStrings("deepseek-reasoner", models[1]);
 }
 
 test "fetchModelsFromApi returns hardcoded for ollama" {
@@ -5344,7 +3588,7 @@ test "CACHE_TTL_SECS is 12 hours" {
     try std.testing.expect(CACHE_TTL_SECS == 43200);
 }
 
-test "fetchModels returns models for anthropic (no network)" {
+test "fetchModels returns models for deepseek with isolated home (no network)" {
     if (comptime builtin.os.tag == .windows) return error.SkipZigTest;
     const c = @cImport({
         @cInclude("stdlib.h");
@@ -5377,24 +3621,14 @@ test "fetchModels returns models for anthropic (no network)" {
     defer std.testing.allocator.free(test_home_z);
     try std.testing.expectEqual(@as(c_int, 0), c.setenv(env_name.ptr, test_home_z.ptr, 1));
 
-    const models = try fetchModels(std.testing.allocator, "anthropic", null, null);
-    // Anthropic uses hardcoded fallback (allocated copies via fetchModelsFromApi)
-    defer {
-        for (models) |m| std.testing.allocator.free(m);
-        std.testing.allocator.free(models);
-    }
-    try std.testing.expect(models.len >= 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", models[0]);
-}
-
-test "fetchModels returns models for gemini (no network)" {
-    const models = try fetchModels(std.testing.allocator, "gemini", null, null);
+    const models = try fetchModels(std.testing.allocator, "deepseek", null, null);
+    // DeepSeek uses hardcoded fallback (allocated copies via fetchModelsFromApi)
     defer {
         for (models) |m| std.testing.allocator.free(m);
         std.testing.allocator.free(models);
     }
     try std.testing.expect(models.len >= 2);
-    try std.testing.expectEqualStrings("gemini-2.5-pro", models[0]);
+    try std.testing.expectEqualStrings("deepseek-chat", models[0]);
 }
 
 test "fetchModels returns models for deepseek (no network)" {
@@ -5425,27 +3659,19 @@ test "fetchModels returns fallback for unknown provider" {
         std.testing.allocator.free(models);
     }
     try std.testing.expect(models.len >= 3);
-    try std.testing.expectEqualStrings("claude-opus-4-6", models[0]);
-}
-
-test "fetchModels handles google alias" {
-    const models = try fetchModels(std.testing.allocator, "google", null, null);
-    defer {
-        for (models) |m| std.testing.allocator.free(m);
-        std.testing.allocator.free(models);
-    }
-    try std.testing.expect(models.len >= 2);
-    try std.testing.expectEqualStrings("gemini-2.5-pro", models[0]);
+    try std.testing.expectEqualStrings("anthropic/claude-sonnet-4.6", models[0]);
 }
 
 test "modelsDevProviderKey maps known providers" {
-    try std.testing.expectEqualStrings("anthropic", modelsDevProviderKey("claude-cli").?);
-    try std.testing.expectEqualStrings("google", modelsDevProviderKey("gemini").?);
-    try std.testing.expectEqualStrings("google", modelsDevProviderKey("gemini-cli").?);
-    try std.testing.expectEqualStrings("google-vertex", modelsDevProviderKey("vertex").?);
     try std.testing.expectEqualStrings("zai", modelsDevProviderKey("z.ai").?);
     try std.testing.expectEqualStrings("novita-ai", modelsDevProviderKey("novita").?);
     try std.testing.expect(modelsDevProviderKey("ollama") == null);
+    // Regression: removed native providers must not resolve to models.dev keys.
+    try std.testing.expect(modelsDevProviderKey("anthropic") == null);
+    try std.testing.expect(modelsDevProviderKey("gemini") == null);
+    try std.testing.expect(modelsDevProviderKey("gemini-cli") == null);
+    try std.testing.expect(modelsDevProviderKey("vertex") == null);
+    try std.testing.expect(modelsDevProviderKey("claude-cli") == null);
 }
 
 test "staticNativeModelCatalogForProvider maps native model endpoints" {

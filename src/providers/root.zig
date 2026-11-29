@@ -3,20 +3,11 @@ const json_util = @import("../json_util.zig");
 const http_util = @import("../http_util.zig");
 
 // Re-export all provider sub-modules
-pub const anthropic = @import("anthropic.zig");
 pub const openai = @import("openai.zig");
-pub const ollama = @import("ollama.zig");
-pub const gemini = @import("gemini.zig");
-pub const vertex = @import("vertex.zig");
-pub const openrouter = @import("openrouter.zig");
 pub const compatible = @import("compatible.zig");
 pub const reliable = @import("reliable.zig");
 pub const router = @import("router.zig");
 pub const sse = @import("sse.zig");
-pub const claude_cli = @import("claude_cli.zig");
-pub const codex_cli = @import("codex_cli.zig");
-pub const gemini_cli = @import("gemini_cli.zig");
-pub const openai_codex = @import("openai_codex.zig");
 pub const runtime_bundle = @import("runtime_bundle.zig");
 pub const api_error_details = @import("api_error_details.zig");
 
@@ -53,12 +44,9 @@ pub const holderFromEntry = configured.holderFromEntry;
 // Re-exports from helpers.zig
 pub const isReasoningModel = helpers.isReasoningModel;
 pub const appendGenerationFields = helpers.appendGenerationFields;
-pub const appendGeminiThinkingConfig = helpers.appendGeminiThinkingConfig;
-pub const appendVertexThinkingConfig = helpers.appendVertexThinkingConfig;
 pub const convertToolsOpenAI = helpers.convertToolsOpenAI;
 pub const serializeMessageContent = helpers.serializeMessageContent;
 pub const serializeContentPart = helpers.serializeContentPart;
-pub const convertToolsAnthropic = helpers.convertToolsAnthropic;
 pub const convertToolsResponses = helpers.convertToolsResponses;
 pub const curlPostTimed = helpers.curlPostTimed;
 pub const curlPostFormTimed = helpers.curlPostFormTimed;

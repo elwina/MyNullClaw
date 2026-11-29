@@ -110,7 +110,7 @@ pub fn run() !void {
         \\        "description": "Your provider API key",
         \\        "type": "secret",
         \\        "required": true,
-        \\        "condition": { "step": "provider", "not_in": "ollama,lm-studio,claude-cli,codex-cli,openai-codex" }
+        \\        "condition": { "step": "provider", "not_in": "ollama,lm-studio" }
         \\      },
         \\
     );
@@ -161,40 +161,7 @@ pub fn run() !void {
         \\
     );
 
-    // Step 5: tunnel (select, default: none)
-    try out.writeAll(
-        \\      {
-        \\        "id": "tunnel",
-        \\        "title": "Tunnel Provider",
-        \\        "description": "Expose your agent to the internet",
-        \\        "type": "select",
-        \\        "required": true,
-        \\        "group": "settings",
-        \\        "advanced": true,
-        \\        "default_value": "none",
-        \\        "options": [
-        \\
-    );
-    for (onboard.tunnel_options, 0..) |name, i| {
-        try out.writeAll("          { \"value\": \"");
-        try out.writeAll(name);
-        try out.writeAll("\", \"label\": \"");
-        try out.writeAll(name);
-        try out.writeAll("\"");
-        if (std.mem.eql(u8, name, "none")) try out.writeAll(", \"recommended\": true");
-        try out.writeAll(" }");
-        if (i < onboard.tunnel_options.len - 1) {
-            try out.writeAll(",");
-        }
-        try out.writeAll("\n");
-    }
-    try out.writeAll(
-        \\        ]
-        \\      },
-        \\
-    );
-
-    // Step 6: autonomy (select, default: supervised)
+    // Step 5: autonomy (select, default: supervised)
     try out.writeAll(
         \\      {
         \\        "id": "autonomy",
@@ -227,7 +194,7 @@ pub fn run() !void {
         \\
     );
 
-    // Step 7: gateway_port (number, default: 3000)
+    // Step 6: gateway_port (number, default: 3000)
     try out.writeAll(
         \\      {
         \\        "id": "gateway_port",
@@ -267,10 +234,9 @@ test "export_manifest produces valid structure" {
 
     // Verify the data sources are accessible and have expected counts
     try std.testing.expect(onboard.known_providers.len >= 29);
-    try std.testing.expect(onboard.wizard_memory_backend_order.len == 11);
-    try std.testing.expect(onboard.tunnel_options.len == 4);
+    try std.testing.expect(onboard.wizard_memory_backend_order.len == 5);
     try std.testing.expect(onboard.autonomy_options.len == 4);
-    try std.testing.expect(channel_catalog.known_channels.len >= 20);
+    try std.testing.expect(channel_catalog.known_channels.len >= 1);
 
     // Verify first provider
     try std.testing.expectEqualStrings("openrouter", onboard.known_providers[0].key);

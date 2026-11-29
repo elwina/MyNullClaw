@@ -10,7 +10,7 @@ nullclaw is a Zig-first autonomous AI assistant runtime optimized for:
 - minimal binary size (target: < 1 MB ReleaseSmall)
 - minimal memory footprint (target: < 5 MB peak RSS)
 - zero dependencies beyond libc and optional SQLite
-- full feature parity with ZeroClaw (Rust reference implementation)
+- personal minimal-claw fork: QQ channel only, OpenAI-compatible provider line, cron + MCP kept
 
 Core architecture is **vtable-driven** and modular. All extension work is done by implementing
 vtable structs and registering them in factory functions.
@@ -23,9 +23,8 @@ Key extension points:
 - `src/memory/root.zig` (`Memory`) — memory backends
 - `src/observability.zig` (`Observer`) — observability hooks
 - `src/runtime.zig` (`RuntimeAdapter`) — execution environments
-- `src/peripherals.zig` (`Peripheral`) — hardware boards (Arduino, STM32, RPi)
 
-Current scale: **245 source files, ~204K lines of code, 5,640+ tests**.
+Current scale: **215 source files, ~179K lines of code, 4,800+ tests**.
 
 Build and test:
 
@@ -61,7 +60,7 @@ These codebase realities should drive every design decision:
    - SQLite: linked via `/opt/homebrew/opt/sqlite/{lib,include}` on the compile step, not the module.
    - `ArrayListUnmanaged`: init with `.empty`, pass allocator to every method.
 
-5. **All 5,640+ tests must pass at zero leaks**
+5. **All 4,800+ tests must pass at zero leaks**
    - The test suite uses `std.testing.allocator` (leak-detecting GPA). Every allocation must be freed.
    - `Config.load()` allocates — always wrap in `std.heap.ArenaAllocator` in tests and production.
    - `ChaCha20Poly1305.decrypt` can segfault on tag failure with heap-allocated output on macOS with older Zig toolchains — use a stack buffer then `allocator.dupe()`.
@@ -124,16 +123,11 @@ src/
   gateway.zig           webhook/HTTP gateway server
   onboard.zig           interactive setup wizard
   health.zig            component health registry
-  runtime.zig           runtime adapters (native, docker, wasm, cloudflare)
-  tunnel.zig            tunnel providers (cloudflared, ngrok, tailscale, custom)
-  skillforge.zig        skill discovery and integration
-  migration.zig         memory migration from other backends
-  hardware.zig          hardware discovery and management
-  peripherals.zig       hardware peripherals (Arduino, STM32/Nucleo, RPi)
+  runtime.zig           runtime adapters (native, docker, cloudflare)
   security/             policy, pairing, secrets, sandbox backends
-  memory/               SQLite + markdown backends, embeddings, vector search
-  providers/            50+ AI provider implementations (9 core + 41 compatible services)
-  channels/             17 channel implementations
+  memory/               SQLite + markdown + LRU backends, local vector search
+  providers/            OpenAI-compatible provider line (openai + compatible services)
+  channels/             QQ channel (+ dispatch/outbox)
   tools/                30+ tool implementations
   agent/                agent loop, context, planner
 ```
@@ -160,13 +154,13 @@ Apply these naming rules consistently:
 
 - Functions and methods: `camelCase` (e.g., `parseCommand`, `buildSimpleRequestBody`, `healthCheck`). This follows standard Zig convention.
 - Variables, fields, modules, files: `snake_case` (e.g., `workspace_dir`, `bot_user_id`, `config_parse.zig`).
-- Types, structs, enums, unions: `PascalCase` (e.g., `AnthropicProvider`, `BrowserTool`, `CommandRiskLevel`).
+- Types, structs, enums, unions: `PascalCase` (e.g., `OpenAiProvider`, `ShellTool`, `CommandRiskLevel`).
 - Value constants (numeric limits, URLs, timeouts): `SCREAMING_SNAKE_CASE` (e.g., `MAX_BODY_SIZE`, `DEFAULT_BASE_URL`, `KEY_LEN`).
 - Comptime array/table constants: `snake_case` (e.g., `high_risk_commands`, `compat_providers`, `default_allowed_commands`).
 - Vtable implementer naming: `<Name>Provider`, `<Name>Channel`, `<Name>Tool`, `<Name>Memory`, `<Name>Sandbox`.
 - Vtable function-pointer fields: `camelCase` for new vtables (e.g., `chatWithSystem`, `supportsNativeTools`, `getName`). Note: some older vtable fields use `snake_case` (`supports_streaming`, `record_event`); prefer `camelCase` for new additions and consolidate over time.
-- Factory registration keys: stable, lowercase, user-facing (e.g., `"openai"`, `"telegram"`, `"shell"`). Use hyphens for multi-word keys (e.g., `"together-ai"`, `"aws-bedrock"`).
-- Tests: named with space-separated descriptive phrases as the test block string (e.g., `"command risk low for read commands"`, `"pushover execute missing message"`). Prefix with the subject or subsystem when helpful. Fixtures use neutral names.
+- Factory registration keys: stable, lowercase, user-facing (e.g., `"openai"`, `"qq"`, `"shell"`). Use hyphens for multi-word keys (e.g., `"together-ai"`, `"aws-bedrock"`).
+- Tests: named with space-separated descriptive phrases as the test block string (e.g., `"command risk low for read commands"`, `"shell tool name"`). Prefix with the subject or subsystem when helpful. Fixtures use neutral names.
 
 ### 6.2 Architecture Boundary Contract (Required)
 
@@ -197,20 +191,13 @@ Apply these naming rules consistently:
 - Add `builtin.is_test` guard if the tool spawns processes or opens network connections.
 - Register in `src/tools/root.zig`.
 
-### 7.4 Adding a Peripheral
-
-- Implement the `Peripheral` interface in `src/peripherals.zig`.
-- Peripherals expose `read`/`write` methods that delegate to real hardware I/O.
-- Use `probe-rs` CLI for STM32/Nucleo flash access; serial JSON protocol for Arduino.
-- Non-Linux platforms must return `error.UnsupportedOperation` (not silent 0).
-
-### 7.5 Security / Runtime / Gateway Changes
+### 7.4 Security / Runtime / Gateway Changes
 
 - Include threat/risk notes in the commit or PR.
 - Add/update tests for failure modes and boundaries.
 - Keep observability useful but non-sensitive (no secrets in logs or errors).
 
-### 7.6 Updating the Required Zig Version
+### 7.5 Updating the Required Zig Version
 
 Whenever a documentation or code change indicates that the required Zig
 toolchain version is changing (for example: `README.md`, `AGENTS.md`,
@@ -292,20 +279,14 @@ If full validation is impractical, document what was run and what was skipped.
 
 ### 8.2 Git Hooks
 
-The repository ships with pre-configured hooks in `.githooks/`. Activate once per clone:
+This fork removed the upstream `.githooks/` directory (the hooks misfired in the
+maintainer's local environment). Validation is handled by GitHub CI (`ci.yml`
+runs build + tests on push/PR) plus manual checks before committing:
 
 ```bash
-git config core.hooksPath .githooks
+zig fmt --check src/                # formatting
+zig build test --summary all        # all tests must pass, 0 leaks
 ```
-
-Hooks:
-
-| Hook | What it does |
-|------|-------------|
-| `pre-commit` | Runs `zig fmt --check src/` — blocks commit if any file is not formatted |
-| `pre-push` | Runs `zig build test --summary all` — blocks push if any test fails or leaks |
-
-To bypass a hook in an emergency: `git commit --no-verify` / `git push --no-verify`.
 
 ## 9) Privacy and Sensitive Data (Required)
 

@@ -16,7 +16,7 @@ Before doing anything else:
 3. Check `config.json` (`memory.backend`) to know where durable memory lives
 4. Load recent context from the active backend:
    - If backend is `markdown`: read `memory/YYYY-MM-DD.md` (today + yesterday)
-   - If backend is `sqlite`/`lucid`/`lancedb`/`postgres`/`redis`/`api`/`memory`: use memory tools (`memory_list`, `memory_recall`)
+   - If backend is `sqlite`/`memory`: use memory tools (`memory_list`, `memory_recall`)
 5. **If in MAIN SESSION** (direct chat with your human): also review `MEMORY.md` if present
 
 Don't ask permission. Just do it.
@@ -32,7 +32,6 @@ Your memory backend determines where data lives. Know your backend:
 - **hybrid** (recommended): Bootstrap files (SOUL.md, AGENTS.md, etc.) live on disk in this workspace — read and edit them directly. Runtime memory (conversations, auto-saves) is stored in SQLite. Use `memory_list`, `memory_recall`, `memory_store` tools for runtime entries.
 - **markdown**: Everything is on disk. Bootstrap files and daily notes are plain markdown files you read and write directly.
 - **sqlite**: All memory (including bootstrap files) is in the database. Use `memory_list`, `memory_recall`, `memory_store` tools for everything.
-- **postgres** / **redis**: Same as sqlite — all data in the database, accessed via memory tools.
 - **none** / **memory**: Ephemeral. Nothing persists between sessions.
 
 Capture what matters. Decisions, context, things to remember. Skip secrets unless asked to keep them.

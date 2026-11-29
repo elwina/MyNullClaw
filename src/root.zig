@@ -2,7 +2,7 @@
 //!
 //! Module hierarchy mirrors ZeroClaw's Rust architecture:
 //!   agent, channels, config, cron, daemon, doctor, gateway,
-//!   hardware, health, heartbeat, memory, observability,
+//!   health, heartbeat, memory, observability,
 //!   onboard, providers, security, skills, tools
 
 // Shared utilities
@@ -21,7 +21,6 @@ pub const config = @import("config.zig");
 pub const config_paths = @import("config_paths.zig");
 pub const util = @import("util.zig");
 pub const platform = @import("platform.zig");
-pub const codex_support = @import("codex_support.zig");
 pub const version = @import("version.zig");
 pub const state = @import("state.zig");
 pub const status = @import("status.zig");
@@ -39,9 +38,7 @@ pub const channel_manager = @import("channel_manager.zig");
 pub const channel_catalog = @import("channel_catalog.zig");
 pub const channel_admin = @import("channel_admin.zig");
 pub const mcp_admin = @import("mcp_admin.zig");
-pub const migration = @import("migration.zig");
 pub const sse_client = @import("sse_client.zig");
-pub const update = @import("update.zig");
 pub const export_manifest = @import("export_manifest.zig");
 pub const list_models = @import("list_models.zig");
 pub const provider_probe = @import("provider_probe.zig");
@@ -60,8 +57,6 @@ pub const bootstrap = @import("bootstrap/root.zig");
 // Phase 3: Networking
 pub const gateway = @import("gateway.zig");
 pub const channels = @import("channels/root.zig");
-pub const a2a = @import("a2a.zig");
-pub const acp = @import("acp.zig");
 
 // Phase 4: Extensions
 pub const security = @import("security/root.zig");
@@ -90,15 +85,9 @@ pub const multimodal = @import("multimodal.zig");
 // Phase 4e: Agent Routing
 pub const agent_routing = @import("agent_routing.zig");
 
-// Phase 5: Hardware & Integrations
-pub const hardware = @import("hardware.zig");
+// Phase 5: Integrations
 pub const integrations = @import("integrations.zig");
-pub const peripherals = @import("peripherals.zig");
-pub const rag = @import("rag.zig");
-pub const skillforge = @import("skillforge.zig");
 pub const verbose = @import("verbose.zig");
-pub const tunnel = @import("tunnel.zig");
-pub const voice = @import("voice.zig");
 
 test {
     // Run tests from all imported modules

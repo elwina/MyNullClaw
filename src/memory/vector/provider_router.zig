@@ -192,8 +192,8 @@ pub const ProviderRouter = struct {
 };
 
 /// Build the default auto fallback chain from config.
-/// Chain order: openai → gemini → voyage → ollama → none
-/// Only providers with valid api_key (or local like ollama) are included.
+/// Chain order: openai → none
+/// Only providers with a valid api_key are included.
 pub fn buildAutoChain(
     allocator: std.mem.Allocator,
     primary_name: []const u8,
@@ -327,7 +327,7 @@ test "ProviderRouter resolveRoute finds matching route" {
 
     const routes = [_]EmbeddingRoute{
         .{ .hint = "semantic", .provider_name = "openai", .model = "text-embedding-3-small", .dimensions = 1536 },
-        .{ .hint = "fast", .provider_name = "gemini", .model = "gemini-embedding-001", .dimensions = 768 },
+        .{ .hint = "fast", .provider_name = "openai", .model = "text-embedding-3-large", .dimensions = 3072 },
     };
 
     var router = try ProviderRouter.init(
