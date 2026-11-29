@@ -133,7 +133,7 @@ CalVer format: `YYYY.M.D` (e.g., `v2026.2.26`). Defined in `build.zig.zon`.
 
 ## CI
 
-Tests run on Ubuntu (x86_64), macOS (aarch64), and Windows (x86_64). Release builds target 7 platforms including linux-riscv64. Docker images published to ghcr.io (linux/amd64, linux/arm64).
+CI and release both run on Ubuntu only. `ci.yml` runs `zig fmt --check src/`, `zig build test --summary all`, and an `x86_64-linux-musl` ReleaseSmall compile on pushes/PRs to `main`. `release.yml` publishes that same static Linux binary on `v*` tags. No macOS/Windows/Android targets, no nightly builds, and no Docker publishing.
 
 ## Docker
 

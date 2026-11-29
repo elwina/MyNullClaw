@@ -3,26 +3,43 @@ name: Release
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
   contents: write
-  packages: write
 
 jobs:
   release:
-    uses: nullclaw/nullbuilder/.github/workflows/zig-release.yml@v1
-    permissions:
-      contents: write
-      packages: write
-    secrets: inherit
-    with:
-      binary_name: nullclaw
-      artifact_prefix: nullclaw
-      source_archive: true
-      source_archive_name: nullclaw-source-${{ github.ref_name }}.tar.gz
-      source_archive_excludes: |
-        .git
-        .zig-cache
-        zig-out
-      publish_docker: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Test
+        run: zig build test --summary all
+
+      - name: Build
+        run: zig build -Doptimize=ReleaseSmall -Dtarget=x86_64-linux-musl -Dversion="${GITHUB_REF_NAME}"
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          name="nullclaw-${GITHUB_REF_NAME}-x86_64-linux-musl"
+          mkdir -p dist
+          cp zig-out/bin/nullclaw "dist/${name}"
+          tar -czf "dist/${name}.tar.gz" -C dist "${name}"
+          sha256sum "dist/${name}.tar.gz" > "dist/${name}.tar.gz.sha256"
+          cat "dist/${name}.tar.gz.sha256"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+          fi

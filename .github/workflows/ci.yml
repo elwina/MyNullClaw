@@ -10,10 +10,20 @@ permissions:
   contents: read
 
 jobs:
-  zig:
-    uses: nullclaw/nullbuilder/.github/workflows/zig-ci.yml@v1
-    permissions:
-      contents: read
-    with:
-      binary_name: nullclaw
-      artifact_prefix: nullclaw
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Format check
+        run: zig fmt --check src/
+
+      - name: Test
+        run: zig build test --summary all
+
+      - name: Build release binary (x86_64-linux-musl)
+        run: zig build -Doptimize=ReleaseSmall -Dtarget=x86_64-linux-musl -Dversion=ci

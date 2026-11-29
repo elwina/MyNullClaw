@@ -110,7 +110,7 @@ Required:
 Required:
 - Tests must not spawn real network connections, open browsers, or depend on system state.
 - Use `builtin.is_test` to bypass side effects (spawning, opening URLs, real hardware I/O).
-- Tests must be reproducible across macOS and Linux.
+- Tests must be deterministic and reproducible on Linux, the only CI/release target.
 
 ## 4) Repository Map (High-Level)
 
@@ -281,7 +281,8 @@ If full validation is impractical, document what was run and what was skipped.
 
 This fork removed the upstream `.githooks/` directory (the hooks misfired in the
 maintainer's local environment). Validation is handled by GitHub CI (`ci.yml`
-runs build + tests on push/PR) plus manual checks before committing:
+runs format check + build + tests on Ubuntu for pushes/PRs to `main`) plus manual
+checks before committing:
 
 ```bash
 zig fmt --check src/                # formatting

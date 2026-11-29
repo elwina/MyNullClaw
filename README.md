@@ -6,7 +6,7 @@
 >
 > - **QQ 群聊会话修复**：修复群聊每条消息独立会话、无上下文的 bug，群内消息共享连续上下文。
 > - **内置腾讯会议 skill**：集成 `tmeet-skill`，支持创建/管理/录制/报告腾讯会议，内置"讨论会"、"时长 2 小时"等默认参数，一句话即可开会。
-> - **精简 CI**：移除 nightly、dependabot、issue 模板，保留 `ci`（push 自动编译+测试）与 `release`（打 tag 出正式版）。
+> - **精简 CI**：移除 nightly、dependabot、issue 模板；`ci` 仅在 Ubuntu 上做格式检查、全量测试与 `x86_64-linux-musl` 编译，`release` 打 tag 直接产出 Linux 静态二进制（不做其他平台与 Docker）。
 > - **移除 git hooks**：上游 pre-push/pre-commit 钩子在本机环境会误拦，已移除（由 GitHub CI 承担验证）。
 > - **极简化精简（minimal-claw）**：仅保留 QQ 通道与 OpenAI 兼容 provider 线，保留 cron 定时任务与 MCP 客户端；移除其余通道、wasm 运行时、tunnel/skillforge/硬件外设、浏览器/截图/图像工具，以及未使用的 memory 引擎（api/lucid/redis/lancedb/postgres/clickhouse/kg）与外部向量库（pgvector/qdrant）。详见 `feat/minimal-claw` 分支提交历史。
 >
@@ -36,8 +36,7 @@ Want a simpler way to install and configure nullclaw with a UI? Try [nullhub](ht
 </p>
 
 <p align="center">
-  <a href="https://github.com/nullclaw/nullclaw/actions/workflows/ci.yml"><img src="https://github.com/nullclaw/nullclaw/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/nullclaw/nullclaw/actions/workflows/nightly.yml"><img src="https://github.com/nullclaw/nullclaw/actions/workflows/nightly.yml/badge.svg" alt="Nightly" /></a>
+  <a href="https://github.com/elwina/MyNullClaw/actions/workflows/ci.yml"><img src="https://github.com/elwina/MyNullClaw/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://nullclaw.github.io"><img src="https://img.shields.io/badge/docs-nullclaw.github.io-informational" alt="Documentation" /></a>
   <a href="https://discord.gg/Bfmdua22Ud"><img src="https://img.shields.io/badge/discord-join%20community-5865F2?logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
