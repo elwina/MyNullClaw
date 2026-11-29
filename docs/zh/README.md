@@ -2,6 +2,10 @@
 
 本目录提供面向使用者、运维者与贡献者的中文文档入口。
 
+> **Fork 说明（极简 claw）：** 本 fork 仅编译 **QQ** 通道与 OpenAI 兼容 provider 线，外加 cron 与 MCP。
+> 下方的 DingTalk / Lark / Signal 运维专题与外部渠道插件指南描述的是本 fork **未编译**的上游功能，
+> 仅作上游参考。实际随本 fork 交付的内容请见顶层 [`README.md`](../../README.md)。
+
 社区： [加入 Discord](https://discord.gg/Bfmdua22Ud)
 
 如果你刚接触 NullClaw，先从这里找对阅读路径，再进入具体章节。
@@ -29,22 +33,22 @@
 
 ## 从哪开始
 
-TH:### 0. 我没有任何技术背景
-JQ:
-NP:如果这是你第一次接触 NullClaw、从未配置过 AI 模型、没编辑过 JSON 文件，先从这里开始。
-VB:
-BV:[新手入门指南](./beginners-guide.md)
-VX:
-MS:
-TH:### 1. 我只想先跑起来
-JQ:
-HT:推荐顺序：
-WV:
-JX:1. [安装指南](./installation.md)
-ZS:2. [配置指南](./configuration.md)
-JY:3. [使用与运维](./usage.md)
-SQ:4. [命令参考](./commands.md)
-MS:
+### 0. 我没有任何技术背景
+
+如果这是你第一次接触 NullClaw、从未配置过 AI 模型、没编辑过 JSON 文件，先从这里开始。
+
+[新手入门指南](./beginners-guide.md)
+
+
+### 1. 我只想先跑起来
+
+推荐顺序：
+
+1. [安装指南](./installation.md)
+2. [配置指南](./configuration.md)
+3. [使用与运维](./usage.md)
+4. [命令参考](./commands.md)
+
 ### 2. 我要部署和长期运行
 
 重点看：
@@ -76,7 +80,7 @@ MS:
 
 ## 文档导航
 
-BP:- [新手入门指南](./beginners-guide.md)  ← 第一次接触 NullClaw，从这里开始
+- [新手入门指南](./beginners-guide.md)  ← 第一次接触 NullClaw，从这里开始
 - [安装指南](./installation.md)
 - [Zig 安装指南](./zig-installation.md)
 - [Termux 指南](./termux.md)
