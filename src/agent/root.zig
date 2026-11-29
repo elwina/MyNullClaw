@@ -1964,6 +1964,11 @@ pub const Agent = struct {
             break :blk safe_user_message_owned.?;
         } else effective_user_message;
 
+        // Long-lived channel sessions (QQ groups) reuse a cached system-prompt date;
+        // stamp each message so the model always knows when it arrived.
+        const stamped_user_message = try prompt.stampWithBeijingTime(self.allocator, safe_user_message);
+        defer self.allocator.free(stamped_user_message);
+
         const turn_route_selection = self.routeSelectionForTurn(effective_user_message);
         if (turn_route_selection) |selection| {
             try self.setLastRouteTrace(selection);
@@ -2101,10 +2106,10 @@ pub const Agent = struct {
                 const save_key = std.fmt.allocPrint(self.allocator, "autosave_user_{d}", .{ts}) catch null;
                 if (save_key) |key| {
                     defer self.allocator.free(key);
-                    if (mem.store(key, safe_user_message, .conversation, self.memory_session_id)) |_| {
+                    if (mem.store(key, stamped_user_message, .conversation, self.memory_session_id)) |_| {
                         // Vector sync after auto-save
                         if (self.mem_rt) |rt| {
-                            rt.syncVectorAfterStore(self.allocator, key, safe_user_message, self.memory_session_id);
+                            rt.syncVectorAfterStore(self.allocator, key, stamped_user_message, self.memory_session_id);
                         }
                     } else |_| {}
                 }
@@ -2114,9 +2119,9 @@ pub const Agent = struct {
         // Enrich message with memory context (always returns owned slice; ownership → history)
         // Uses retrieval pipeline (hybrid search, RRF, temporal decay, MMR) when MemoryRuntime is available.
         const enriched_raw = if (self.mem) |mem|
-            try memory_loader.enrichMessageWithRuntime(self.allocator, mem, self.mem_rt, safe_user_message, self.memory_session_id)
+            try memory_loader.enrichMessageWithRuntime(self.allocator, mem, self.mem_rt, stamped_user_message, self.memory_session_id)
         else
-            try self.allocator.dupe(u8, safe_user_message);
+            try self.allocator.dupe(u8, stamped_user_message);
         const enriched = try self.redactOwnedForHistory(enriched_raw);
 
         // Keep the user message retained even if provider/tool steps fail.
@@ -2135,7 +2140,7 @@ pub const Agent = struct {
         self.last_history_bytes = hist_bytes;
 
         // ── Response cache check ──
-        const response_cache_allowed = self.responseCacheSafeForTurn(safe_user_message);
+        const response_cache_allowed = self.responseCacheSafeForTurn(stamped_user_message);
         if (response_cache_allowed) {
             if (self.response_cache) |rc| {
                 var key_buf: [16]u8 = undefined;
@@ -2143,7 +2148,7 @@ pub const Agent = struct {
                     self.history.items[0].content
                 else
                     null;
-                const key_hex = cache.ResponseCache.cacheKeyHex(&key_buf, turn_model_name, system_prompt, safe_user_message);
+                const key_hex = cache.ResponseCache.cacheKeyHex(&key_buf, turn_model_name, system_prompt, stamped_user_message);
                 if (rc.get(self.allocator, key_hex) catch null) |cached_response| {
                     errdefer self.allocator.free(cached_response);
                     const history_copy = try self.dupeForHistory(cached_response);
@@ -2672,7 +2677,7 @@ pub const Agent = struct {
                             self.history.items[0].content
                         else
                             null;
-                        const store_key_hex = cache.ResponseCache.cacheKeyHex(&store_key_buf, turn_model_name, sys_prompt, safe_user_message);
+                        const store_key_hex = cache.ResponseCache.cacheKeyHex(&store_key_buf, turn_model_name, sys_prompt, stamped_user_message);
                         const token_count: u32 = @intCast(@min(self.last_turn_usage.total_tokens, std.math.maxInt(u32)));
                         rc.put(self.allocator, store_key_hex, turn_model_name, final_text, token_count) catch {};
                     }
@@ -5615,7 +5620,8 @@ test "turn retains user message on provider error" {
 
     try std.testing.expectError(error.ProviderFailed, agent.turn("hello"));
     try std.testing.expectEqual(@as(usize, 2), agent.historyLen());
-    try std.testing.expectEqualStrings("hello", agent.history.items[1].content);
+    // turn() prepends a Beijing-time stamp to every user message.
+    try std.testing.expect(std.mem.endsWith(u8, agent.history.items[1].content, "hello"));
 
     // Should not double-free when clearing history after a failed turn.
     agent.clearHistory();

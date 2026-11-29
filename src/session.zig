@@ -4191,7 +4191,7 @@ test "processMessageStreaming drains pending mid-turn injection into turn histor
     var saw_injected = false;
     for (session.agent.history.items) |entry| {
         if (entry.role != .user) continue;
-        if (std.mem.eql(u8, entry.content, "hello")) saw_initial = true;
+        if (std.mem.endsWith(u8, entry.content, "hello")) saw_initial = true;
         if (std.mem.eql(u8, entry.content, "mid-turn note")) saw_injected = true;
     }
     // Regression: pending injections must be owned by the agent history after
@@ -4473,7 +4473,8 @@ test "processMessageStreaming drains pending mid-turn injection into provider me
     // request as user history, not left stranded in the session buffer.
     try testing.expectEqual(@as(usize, 1), provider.chat_calls);
     try testing.expectEqual(@as(usize, 2), provider.user_count);
-    try testing.expectEqualStrings("initial", provider.userMessage(0));
+    // turn() prepends a Beijing-time stamp to the initial user message.
+    try testing.expect(std.mem.endsWith(u8, provider.userMessage(0), "initial"));
     try testing.expectEqualStrings("mid turn", provider.userMessage(1));
     const session = try sm.getOrCreate(session_key);
     try testing.expect(!session.hasInjection());
@@ -4512,7 +4513,8 @@ test "processMessageStreaming drains late injection before completing turn" {
     try testing.expectEqual(SessionManager.InboundRouteAction.skip, provider.route_action.?);
     try testing.expectEqual(@as(usize, 2), provider.chat_calls);
     try testing.expectEqual(@as(usize, 2), provider.user_count);
-    try testing.expectEqualStrings("initial", provider.userMessage(0));
+    // turn() prepends a Beijing-time stamp to the initial user message.
+    try testing.expect(std.mem.endsWith(u8, provider.userMessage(0), "initial"));
     try testing.expectEqualStrings("late message", provider.userMessage(1));
     try testing.expect(!session.hasInjection());
     try testing.expectEqual(@as(u64, 1), session.turn_count);
