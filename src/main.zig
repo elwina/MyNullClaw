@@ -19,7 +19,6 @@ const log = std.log.scoped(.main);
 
 const Command = enum {
     agent,
-    acp,
     gateway,
     service,
     config,
@@ -30,15 +29,12 @@ const Command = enum {
     cron,
     channel,
     skills,
-    hardware,
-    migrate,
     memory,
     history,
     workspace,
     capabilities,
     models,
     mcp,
-    update,
     help,
 };
 
@@ -47,7 +43,6 @@ const CONFIG_SUBCOMMANDS = "show|get|set|unset|reload|validate";
 const CRON_SUBCOMMANDS = "list|get|status|add|add-agent|once|once-agent|remove|pause|resume|run|update|runs";
 const CHANNEL_SUBCOMMANDS = "list|info|start|status|add|remove";
 const SKILLS_SUBCOMMANDS = "list|install|remove|info";
-const HARDWARE_SUBCOMMANDS = "scan|flash|monitor";
 const MEMORY_SUBCOMMANDS = "stats|count|reindex|search|get|list|export-jsonl|hygiene-report|store|update|delete|drain-outbox|forget";
 const HISTORY_SUBCOMMANDS = "list|show";
 const WORKSPACE_SUBCOMMANDS = "edit|reset-md|audit";
@@ -63,7 +58,6 @@ const TOP_LEVEL_USAGE = std.fmt.comptimePrint(
     \\COMMANDS:
     \\  onboard      Initialize workspace and configuration
     \\  agent        Start the AI agent loop
-    \\  acp          Start Agent Client Protocol server (stdio JSON-RPC)
     \\  gateway      Start the gateway server (HTTP/WebSocket)
     \\  service      Manage OS service lifecycle
     \\  config       Inspect resolved config values
@@ -73,21 +67,17 @@ const TOP_LEVEL_USAGE = std.fmt.comptimePrint(
     \\  cron         Manage scheduled tasks
     \\  channel      Manage channels (QQ)
     \\  skills       Manage skills
-    \\  hardware     Discover and manage hardware
-    \\  migrate      Migrate data from other agent runtimes
     \\  memory       Inspect and maintain memory subsystem
     \\  history      View session conversation history
     \\  workspace    Maintain workspace markdown/bootstrap files
     \\  capabilities Show runtime capabilities manifest
     \\  models       Manage provider model catalogs
     \\  mcp          Inspect configured MCP servers
-    \\  update       Check for and install updates
     \\  help         Show this help
     \\
     \\OPTIONS:
     \\  onboard [--interactive] [--api-key KEY] [--provider PROV] [--model MODEL] [--memory MEM]
     \\  agent [-m MESSAGE] [-s SESSION] [--provider PROVIDER] [--model MODEL] [--temperature TEMP] [--workspace PATH] [--skill SKILL]
-    \\  acp [--provider PROVIDER] [--model MODEL] [--temperature TEMP] [--agent NAME] [--skill NAME]
     \\  gateway [--port PORT] [--host HOST] [--workspace PATH]
     \\  status [--json]
     \\  version | --version | -V
@@ -96,15 +86,12 @@ const TOP_LEVEL_USAGE = std.fmt.comptimePrint(
     \\  cron <{s}> [ARGS]
     \\  channel <{s}> [ARGS]
     \\  skills <{s}> [ARGS]
-    \\  hardware <{s}> [ARGS]
-    \\  migrate openclaw [--dry-run] [--source PATH]
     \\  memory <{s}> [ARGS]
     \\  history <{s}> [ARGS]
     \\  workspace <{s}> [ARGS]
     \\  capabilities [--json]
     \\  models <{s}> [ARGS]
     \\  mcp <{s}> [ARGS]
-    \\  update [--check] [--yes]
     \\
 ,
     .{
@@ -113,7 +100,6 @@ const TOP_LEVEL_USAGE = std.fmt.comptimePrint(
         CRON_SUBCOMMANDS,
         CHANNEL_SUBCOMMANDS,
         SKILLS_SUBCOMMANDS,
-        HARDWARE_SUBCOMMANDS,
         MEMORY_SUBCOMMANDS,
         HISTORY_SUBCOMMANDS,
         WORKSPACE_SUBCOMMANDS,
@@ -125,7 +111,6 @@ const TOP_LEVEL_USAGE = std.fmt.comptimePrint(
 fn parseCommand(arg: []const u8) ?Command {
     const command_map = std.StaticStringMap(Command).initComptime(.{
         .{ "agent", .agent },
-        .{ "acp", .acp },
         .{ "gateway", .gateway },
         .{ "service", .service },
         .{ "config", .config },
@@ -138,15 +123,12 @@ fn parseCommand(arg: []const u8) ?Command {
         .{ "cron", .cron },
         .{ "channel", .channel },
         .{ "skills", .skills },
-        .{ "hardware", .hardware },
-        .{ "migrate", .migrate },
         .{ "memory", .memory },
         .{ "history", .history },
         .{ "workspace", .workspace },
         .{ "capabilities", .capabilities },
         .{ "models", .models },
         .{ "mcp", .mcp },
-        .{ "update", .update },
         .{ "help", .help },
         .{ "--help", .help },
         .{ "-h", .help },
@@ -226,7 +208,6 @@ pub fn main(init: std.process.Init) !void {
         } else {
             try yc.agent.run(allocator, sub_args);
         },
-        .acp => try yc.acp.run(allocator, sub_args),
         .onboard => try runOnboard(allocator, sub_args),
         .doctor => try runDoctorCommand(allocator, sub_args),
         .help => printUsage(),
@@ -236,15 +217,12 @@ pub fn main(init: std.process.Init) !void {
         .cron => try runCron(allocator, sub_args),
         .channel => try runChannel(allocator, sub_args),
         .skills => try runSkills(allocator, sub_args),
-        .hardware => try runHardware(allocator, sub_args),
-        .migrate => try runMigrate(allocator, sub_args),
         .memory => try runMemory(allocator, sub_args),
         .history => try runHistory(allocator, sub_args),
         .workspace => try runWorkspace(allocator, sub_args),
         .capabilities => try runCapabilities(allocator, sub_args),
         .models => try runModels(allocator, sub_args),
         .mcp => try runMcp(allocator, sub_args),
-        .update => try runUpdate(allocator, sub_args),
     }
 }
 
@@ -1582,123 +1560,6 @@ fn runSkills(allocator: std.mem.Allocator, sub_args: []const []const u8) !void {
         }
     } else {
         std.debug.print("Unknown skills command: {s}\n", .{subcmd});
-        std_compat.process.exit(1);
-    }
-}
-
-// ── Hardware ─────────────────────────────────────────────────────
-
-fn runHardware(allocator: std.mem.Allocator, sub_args: []const []const u8) !void {
-    if (sub_args.len < 1) {
-        std.debug.print(std.fmt.comptimePrint(
-            \\Usage: nullclaw hardware <{s}> [args]
-            \\
-            \\Commands:
-            \\  scan                          Scan for connected hardware
-            \\  flash                         Flash firmware to a device
-            \\  monitor                       Monitor connected devices
-            \\
-        , .{HARDWARE_SUBCOMMANDS}), .{});
-        std_compat.process.exit(1);
-    }
-
-    const subcmd = sub_args[0];
-
-    if (std.mem.eql(u8, subcmd, "scan")) {
-        std.debug.print("Scanning for hardware devices...\n", .{});
-        std.debug.print("Known board registry: {d} entries\n", .{yc.hardware.knownBoards().len});
-
-        const devices = yc.hardware.discoverHardware(allocator) catch |err| {
-            std.debug.print("Discovery failed: {s}\n", .{@errorName(err)});
-            std_compat.process.exit(1);
-        };
-        defer yc.hardware.freeDiscoveredDevices(allocator, devices);
-
-        if (devices.len == 0) {
-            std.debug.print("No recognized devices found.\n", .{});
-        } else {
-            std.debug.print("Discovered {d} device(s):\n", .{devices.len});
-            for (devices) |dev| {
-                std.debug.print("  {s}", .{dev.name});
-                if (dev.detail) |det| {
-                    std.debug.print(" ({s})", .{det});
-                }
-                if (dev.device_path) |path| {
-                    std.debug.print(" @ {s}", .{path});
-                }
-                std.debug.print("\n", .{});
-            }
-        }
-    } else if (std.mem.eql(u8, subcmd, "flash")) {
-        if (sub_args.len < 2) {
-            std.debug.print("Usage: nullclaw hardware flash <firmware_file> [--target <board>]\n", .{});
-            std_compat.process.exit(1);
-        }
-        std.debug.print("Flash not yet implemented. Firmware file: {s}\n", .{sub_args[1]});
-    } else if (std.mem.eql(u8, subcmd, "monitor")) {
-        std.debug.print("Monitor not yet implemented. Use `nullclaw hardware scan` to discover devices first.\n", .{});
-    } else {
-        std.debug.print("Unknown hardware command: {s}\n", .{subcmd});
-        std_compat.process.exit(1);
-    }
-}
-
-// ── Migrate ──────────────────────────────────────────────────────
-
-fn runMigrate(allocator: std.mem.Allocator, sub_args: []const []const u8) !void {
-    if (sub_args.len < 1) {
-        std.debug.print(
-            \\Usage: nullclaw migrate <source> [options]
-            \\
-            \\Sources:
-            \\  openclaw                      Import from OpenClaw workspace (+ config migration)
-            \\
-            \\Options:
-            \\  --dry-run                     Preview without writing
-            \\  --source <path>               Source workspace path
-            \\
-        , .{});
-        std_compat.process.exit(1);
-    }
-
-    if (std.mem.eql(u8, sub_args[0], "openclaw")) {
-        var dry_run = false;
-        var source_path: ?[]const u8 = null;
-
-        var i: usize = 1;
-        while (i < sub_args.len) : (i += 1) {
-            if (std.mem.eql(u8, sub_args[i], "--dry-run")) {
-                dry_run = true;
-            } else if (std.mem.eql(u8, sub_args[i], "--source") and i + 1 < sub_args.len) {
-                i += 1;
-                source_path = sub_args[i];
-            }
-        }
-
-        var cfg = yc.config.Config.load(allocator) catch {
-            std.debug.print("No config found -- run `nullclaw onboard` first\n", .{});
-            std_compat.process.exit(1);
-        };
-        defer cfg.deinit();
-
-        const stats = yc.migration.migrateOpenclaw(allocator, &cfg, source_path, dry_run) catch |err| {
-            std.debug.print("Migration failed: {s}\n", .{@errorName(err)});
-            std_compat.process.exit(1);
-        };
-
-        if (dry_run) {
-            std.debug.print("[DRY RUN] ", .{});
-        }
-        std.debug.print("Migration complete: {d} imported, {d} skipped\n", .{ stats.imported, stats.skipped_unchanged });
-        if (stats.config_migrated) {
-            if (dry_run) {
-                std.debug.print("[DRY RUN] Config migration preview: ~/.openclaw/config.json -> {s}\n", .{cfg.config_path});
-            } else {
-                std.debug.print("Config migrated: ~/.openclaw/config.json -> {s}\n", .{cfg.config_path});
-            }
-        }
-    } else {
-        std.debug.print("Unknown migration source: {s}\n", .{sub_args[0]});
         std_compat.process.exit(1);
     }
 }
@@ -4990,30 +4851,6 @@ fn ensureChannelStartupCredentials(
     std_compat.process.exit(1);
 }
 
-// ── Update ─────────────────────────────────────────────────────────
-
-fn runUpdate(allocator: std.mem.Allocator, sub_args: []const []const u8) !void {
-    var opts = yc.update.Options{ .check_only = false, .yes = false };
-
-    var i: usize = 0;
-    while (i < sub_args.len) : (i += 1) {
-        if (std.mem.eql(u8, sub_args[i], "--check")) {
-            opts.check_only = true;
-        } else if (std.mem.eql(u8, sub_args[i], "--yes")) {
-            opts.yes = true;
-        } else {
-            std.debug.print("Unknown option: {s}\n", .{sub_args[i]});
-            std.debug.print("Usage: nullclaw update [--check] [--yes]\n", .{});
-            std_compat.process.exit(1);
-        }
-    }
-
-    yc.update.run(allocator, opts) catch |err| {
-        std.debug.print("Update failed: {s}\n", .{@errorName(err)});
-        std_compat.process.exit(1);
-    };
-}
-
 fn printUsage() void {
     std.debug.print("{s}", .{TOP_LEVEL_USAGE});
 }
@@ -5026,15 +4863,18 @@ test "parse known commands" {
     try std.testing.expectEqual(.version, parseCommand("--version").?);
     try std.testing.expectEqual(.version, parseCommand("-V").?);
     try std.testing.expectEqual(.service, parseCommand("service").?);
-    try std.testing.expectEqual(.migrate, parseCommand("migrate").?);
     try std.testing.expectEqual(.memory, parseCommand("memory").?);
     try std.testing.expectEqual(.history, parseCommand("history").?);
     try std.testing.expectEqual(.workspace, parseCommand("workspace").?);
     try std.testing.expectEqual(.capabilities, parseCommand("capabilities").?);
     try std.testing.expectEqual(.models, parseCommand("models").?);
     try std.testing.expectEqual(.mcp, parseCommand("mcp").?);
-    try std.testing.expectEqual(.update, parseCommand("update").?);
     try std.testing.expect(parseCommand("daemon") == null);
+    // Regression: acp/hardware/migrate/update commands removed in minimal-claw phase 4.
+    try std.testing.expect(parseCommand("acp") == null);
+    try std.testing.expect(parseCommand("hardware") == null);
+    try std.testing.expect(parseCommand("migrate") == null);
+    try std.testing.expect(parseCommand("update") == null);
     try std.testing.expect(parseCommand("unknown") == null);
 }
 
@@ -5044,7 +4884,6 @@ test "top level usage stays aligned with current subcommand synopses" {
     try std.testing.expect(std.mem.containsAtLeast(u8, TOP_LEVEL_USAGE, 1, "cron <" ++ CRON_SUBCOMMANDS ++ "> [ARGS]"));
     try std.testing.expect(std.mem.containsAtLeast(u8, TOP_LEVEL_USAGE, 1, "channel <" ++ CHANNEL_SUBCOMMANDS ++ "> [ARGS]"));
     try std.testing.expect(std.mem.containsAtLeast(u8, TOP_LEVEL_USAGE, 1, "skills <" ++ SKILLS_SUBCOMMANDS ++ "> [ARGS]"));
-    try std.testing.expect(std.mem.containsAtLeast(u8, TOP_LEVEL_USAGE, 1, "hardware <" ++ HARDWARE_SUBCOMMANDS ++ "> [ARGS]"));
     try std.testing.expect(std.mem.containsAtLeast(u8, TOP_LEVEL_USAGE, 1, "memory <" ++ MEMORY_SUBCOMMANDS ++ "> [ARGS]"));
     try std.testing.expect(std.mem.containsAtLeast(u8, TOP_LEVEL_USAGE, 1, "history <" ++ HISTORY_SUBCOMMANDS ++ "> [ARGS]"));
     try std.testing.expect(std.mem.containsAtLeast(u8, TOP_LEVEL_USAGE, 1, "workspace <" ++ WORKSPACE_SUBCOMMANDS ++ "> [ARGS]"));

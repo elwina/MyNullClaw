@@ -1,7 +1,7 @@
 //! Brain.db source reader — reads SQLite-based memory from OpenClaw/ZeroClaw.
 //!
 //! Detects schema dynamically via PRAGMA table_info to support both legacy
-//! and current brain.db variants. Used by migration.zig for SQLite import.
+//! and current brain.db variants. Exposed via memory/root.zig for SQLite import.
 
 const std = @import("std");
 const builtin = @import("builtin");

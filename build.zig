@@ -290,7 +290,6 @@ fn addEmbeddedWasm3(module: *std.Build.Module, b: *std.Build, target: std.Build.
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const is_wasi = target.result.os.tag == .wasi;
     const is_static = b.option(bool, "static", "Static build") orelse false;
     const enable_embedded_wasm3 = b.option(bool, "embedded_wasm3", "Embed wasm3 runtime into nullclaw binary (default: true; use -Dembedded_wasm3=false to disable)") orelse true;
     const app_version = b.option([]const u8, "version", "Version string embedded in the binary") orelse "dev";
@@ -381,7 +380,7 @@ pub fn build(b: *std.Build) void {
     });
 
     // ---------- library module (importable by consumers) ----------
-    const lib_mod: ?*std.Build.Module = if (is_wasi) null else blk: {
+    const lib_mod: *std.Build.Module = blk: {
         const module = b.addModule("nullclaw", .{
             .root_source_file = b.path("src/root.zig"),
             .target = target,
@@ -405,16 +404,13 @@ pub fn build(b: *std.Build) void {
     };
 
     // ---------- executable ----------
-    const exe_imports: []const std.Build.Module.Import = if (is_wasi)
-        &.{.{ .name = "compat", .module = compat_module }}
-    else
-        &.{
-            .{ .name = "nullclaw", .module = lib_mod.? },
-            .{ .name = "compat", .module = compat_module },
-        };
+    const exe_imports: []const std.Build.Module.Import = &.{
+        .{ .name = "nullclaw", .module = lib_mod },
+        .{ .name = "compat", .module = compat_module },
+    };
 
     const exe_root_module = b.createModule(.{
-        .root_source_file = if (is_wasi) b.path("src/main_wasi.zig") else b.path("src/main.zig"),
+        .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
         .imports = exe_imports,
@@ -433,16 +429,14 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addImport("build_options", build_options_module);
 
     // Link SQLite on the compile step (not the module)
-    if (!is_wasi) {
-        if (sqlite3) |lib| {
-            exe.root_module.linkLibrary(lib);
-        }
-        if (enable_postgres) {
-            exe.root_module.linkSystemLibrary("pq", .{});
-        }
-        if (target.result.os.tag == .windows) {
-            exe.root_module.linkSystemLibrary("ws2_32", .{});
-        }
+    if (sqlite3) |lib| {
+        exe.root_module.linkLibrary(lib);
+    }
+    if (enable_postgres) {
+        exe.root_module.linkSystemLibrary("pq", .{});
+    }
+    if (target.result.os.tag == .windows) {
+        exe.root_module.linkSystemLibrary("ws2_32", .{});
     }
     exe.dead_strip_dylibs = true;
 
@@ -475,23 +469,21 @@ pub fn build(b: *std.Build) void {
 
     // ---------- tests ----------
     const test_step = b.step("test", "Run all tests");
-    if (!is_wasi) {
-        const compat_tests = b.addTest(.{ .root_module = compat_module });
-        compat_tests.root_module.link_libc = true;
-        test_step.dependOn(&b.addRunArtifact(compat_tests).step);
+    const compat_tests = b.addTest(.{ .root_module = compat_module });
+    compat_tests.root_module.link_libc = true;
+    test_step.dependOn(&b.addRunArtifact(compat_tests).step);
 
-        const lib_tests = b.addTest(.{ .root_module = lib_mod.? });
-        if (sqlite3) |lib| {
-            lib_tests.root_module.linkLibrary(lib);
-        }
-        if (enable_postgres) {
-            lib_tests.root_module.linkSystemLibrary("pq", .{});
-        }
-
-        const exe_tests = b.addTest(.{ .root_module = exe.root_module });
-        test_step.dependOn(&b.addRunArtifact(lib_tests).step);
-        test_step.dependOn(&b.addRunArtifact(exe_tests).step);
+    const lib_tests = b.addTest(.{ .root_module = lib_mod });
+    if (sqlite3) |lib| {
+        lib_tests.root_module.linkLibrary(lib);
     }
+    if (enable_postgres) {
+        lib_tests.root_module.linkSystemLibrary("pq", .{});
+    }
+
+    const exe_tests = b.addTest(.{ .root_module = exe.root_module });
+    test_step.dependOn(&b.addRunArtifact(lib_tests).step);
+    test_step.dependOn(&b.addRunArtifact(exe_tests).step);
 }
 
 test "parse channels option accepts qq" {
