@@ -1214,23 +1214,15 @@ pub const autonomy_options = [_][]const u8{ "supervised", "autonomous", "fully_a
 pub const wizard_memory_backend_order = [_][]const u8{
     "hybrid",
     "sqlite",
-    "kg",
     "markdown",
     "memory",
     "none",
-    "lucid",
-    "redis",
-    "lancedb",
-    "postgres",
-    "api",
 };
 
 pub fn memoryProfileForBackend(backend: []const u8) []const u8 {
     if (std.mem.eql(u8, backend, "hybrid")) return "hybrid_keyword";
     if (std.mem.eql(u8, backend, "sqlite")) return "local_keyword";
-    if (std.mem.eql(u8, backend, "kg")) return "local_keyword";
     if (std.mem.eql(u8, backend, "markdown")) return "markdown_only";
-    if (std.mem.eql(u8, backend, "postgres")) return "postgres_keyword";
     if (std.mem.eql(u8, backend, "none")) return "minimal_none";
     return "custom";
 }
@@ -1615,7 +1607,7 @@ fn writeIfMissing(allocator: std.mem.Allocator, dir: []const u8, filename: []con
 /// Write-if-missing with optional BootstrapProvider routing.
 /// When a provider is set, stores the content through the provider only.
 /// File-based providers (hybrid/markdown) write to disk themselves;
-/// memory-based providers (sqlite, postgres, …) store in the backend.
+/// memory-based providers (sqlite, …) store in the backend.
 fn storeOrWriteIfMissing(
     allocator: std.mem.Allocator,
     dir: []const u8,
@@ -2117,13 +2109,9 @@ test "selectableBackends returns enabled backends" {
 test "memoryProfileForBackend maps common backends" {
     try std.testing.expectEqualStrings("hybrid_keyword", memoryProfileForBackend("hybrid"));
     try std.testing.expectEqualStrings("local_keyword", memoryProfileForBackend("sqlite"));
-    try std.testing.expectEqualStrings("local_keyword", memoryProfileForBackend("kg"));
     try std.testing.expectEqualStrings("markdown_only", memoryProfileForBackend("markdown"));
-    try std.testing.expectEqualStrings("postgres_keyword", memoryProfileForBackend("postgres"));
     try std.testing.expectEqualStrings("minimal_none", memoryProfileForBackend("none"));
-    try std.testing.expectEqualStrings("custom", memoryProfileForBackend("api"));
     try std.testing.expectEqualStrings("custom", memoryProfileForBackend("memory"));
-    try std.testing.expectEqualStrings("custom", memoryProfileForBackend("redis"));
 }
 
 test "BANNER contains descriptive text" {

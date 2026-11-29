@@ -587,12 +587,8 @@ pub const MemoryProfile = enum {
     local_keyword,
     /// File-based markdown memory.
     markdown_only,
-    /// PostgreSQL keyword-only.
-    postgres_keyword,
     /// SQLite + vector hybrid.
     local_hybrid,
-    /// PostgreSQL + vector hybrid.
-    postgres_hybrid,
     /// Stateless no-op.
     minimal_none,
     /// Custom — no profile defaults applied.
@@ -602,9 +598,7 @@ pub const MemoryProfile = enum {
         if (std.mem.eql(u8, s, "hybrid_keyword")) return .hybrid_keyword;
         if (std.mem.eql(u8, s, "local_keyword")) return .local_keyword;
         if (std.mem.eql(u8, s, "markdown_only")) return .markdown_only;
-        if (std.mem.eql(u8, s, "postgres_keyword")) return .postgres_keyword;
         if (std.mem.eql(u8, s, "local_hybrid")) return .local_hybrid;
-        if (std.mem.eql(u8, s, "postgres_hybrid")) return .postgres_hybrid;
         if (std.mem.eql(u8, s, "minimal_none")) return .minimal_none;
         return .custom;
     }
@@ -616,7 +610,6 @@ pub const MemoryConfig = struct {
     /// Profile preset — convenience shortcut for common setups.
     profile: []const u8 = "hybrid_keyword",
     backend: []const u8 = DEFAULT_MEMORY_BACKEND,
-    instance_id: []const u8 = "",
     auto_save: bool = true,
     citations: []const u8 = "auto",
     search: MemorySearchConfig = .{},
@@ -624,10 +617,6 @@ pub const MemoryConfig = struct {
     lifecycle: MemoryLifecycleConfig = .{},
     response_cache: MemoryResponseCacheConfig = .{},
     reliability: MemoryReliabilityConfig = .{},
-    postgres: MemoryPostgresConfig = .{},
-    redis: MemoryRedisConfig = .{},
-    api: MemoryApiConfig = .{},
-    clickhouse: MemoryClickHouseConfig = .{},
     retrieval_stages: MemoryRetrievalStagesConfig = .{},
     summarizer: MemorySummarizerConfig = .{},
 
@@ -650,21 +639,11 @@ pub const MemoryConfig = struct {
                 if (!self.search.query.hybrid.temporal_decay.enabled) self.search.query.hybrid.temporal_decay.enabled = true;
                 if (std.mem.eql(u8, self.reliability.rollout_mode, rollout_off)) self.reliability.rollout_mode = rollout_on;
             },
-            .postgres_keyword => {
-                if (std.mem.eql(u8, self.backend, DEFAULT_MEMORY_BACKEND)) self.backend = "postgres";
-            },
             .local_hybrid => {
                 // SQLite + vector hybrid
                 if (std.mem.eql(u8, self.backend, DEFAULT_MEMORY_BACKEND)) self.backend = "sqlite";
                 if (std.mem.eql(u8, self.search.provider, "none")) self.search.provider = "openai";
                 if (!self.search.query.hybrid.enabled) self.search.query.hybrid.enabled = true;
-                if (std.mem.eql(u8, self.reliability.rollout_mode, rollout_off)) self.reliability.rollout_mode = rollout_on;
-            },
-            .postgres_hybrid => {
-                if (std.mem.eql(u8, self.backend, DEFAULT_MEMORY_BACKEND)) self.backend = "postgres";
-                if (std.mem.eql(u8, self.search.provider, "none")) self.search.provider = "openai";
-                if (!self.search.query.hybrid.enabled) self.search.query.hybrid.enabled = true;
-                if (std.mem.eql(u8, self.search.store.kind, "auto")) self.search.store.kind = "pgvector";
                 if (std.mem.eql(u8, self.reliability.rollout_mode, rollout_off)) self.reliability.rollout_mode = rollout_on;
             },
             .minimal_none => {
@@ -745,7 +724,6 @@ pub const MemoryVectorStoreConfig = struct {
     qdrant_url: []const u8 = "",
     qdrant_api_key: []const u8 = "",
     qdrant_collection: []const u8 = "nullclaw_memories",
-    pgvector_table: []const u8 = "memory_embeddings",
     // sqlite_ann (experimental): candidate prefilter tuning.
     ann_candidate_multiplier: u32 = 12,
     ann_min_candidates: u32 = 64,
@@ -823,40 +801,6 @@ pub const MemoryReliabilityConfig = struct {
     /// "degrade" (default): silently disable the failed subsystem, log a warning.
     /// "fail_fast": return null from initRuntime, preventing startup.
     fallback_policy: []const u8 = "degrade",
-};
-
-pub const MemoryPostgresConfig = struct {
-    url: []const u8 = "",
-    schema: []const u8 = "public",
-    table: []const u8 = "memories",
-    connect_timeout_secs: u32 = 30,
-};
-
-pub const MemoryRedisConfig = struct {
-    host: []const u8 = "127.0.0.1",
-    port: u16 = 6379,
-    password: []const u8 = "",
-    db_index: u8 = 0,
-    key_prefix: []const u8 = "nullclaw",
-    ttl_seconds: u32 = 0, // 0 = no expiry
-};
-
-pub const MemoryApiConfig = struct {
-    url: []const u8 = "",
-    api_key: []const u8 = "",
-    timeout_ms: u32 = 10_000,
-    namespace: []const u8 = "",
-};
-
-pub const MemoryClickHouseConfig = struct {
-    host: []const u8 = "127.0.0.1",
-    port: u16 = 8123,
-    database: []const u8 = "default",
-    table: []const u8 = "memories",
-    user: []const u8 = "",
-    password: []const u8 = "",
-    /// Plain HTTP is accepted only for loopback hosts; remote endpoints must use HTTPS.
-    use_https: bool = false,
 };
 
 pub const MemoryRetrievalStagesConfig = struct {

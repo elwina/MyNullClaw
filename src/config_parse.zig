@@ -1766,9 +1766,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
                             if (store.get("qdrant_api_key")) |v| if (v == .string) {
                                 self.memory.search.store.qdrant_api_key = try decryptSecretField(self.allocator, self.config_path, v.string);
                             };
-                            if (store.get("pgvector_table")) |v| if (v == .string) {
-                                self.memory.search.store.pgvector_table = try self.allocator.dupe(u8, v.string);
-                            };
                             if (store.get("ann_candidate_multiplier")) |v| if (v == .integer) {
                                 if (v.integer >= 0) {
                                     const raw_u64: u64 = @intCast(v.integer);
@@ -2099,68 +2096,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
                     };
                     if (rel.get("fallback_policy")) |v| if (v == .string) {
                         self.memory.reliability.fallback_policy = try self.allocator.dupe(u8, v.string);
-                    };
-                }
-            }
-
-            // postgres
-            if (mem.object.get("postgres")) |pg_val| {
-                if (pg_val == .object) {
-                    const pg = pg_val.object;
-                    if (pg.get("url")) |v| if (v == .string) {
-                        self.memory.postgres.url = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (pg.get("schema")) |v| if (v == .string) {
-                        self.memory.postgres.schema = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (pg.get("table")) |v| if (v == .string) {
-                        self.memory.postgres.table = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (pg.get("connect_timeout_secs")) |v| if (v == .integer) {
-                        self.memory.postgres.connect_timeout_secs = @intCast(v.integer);
-                    };
-                }
-            }
-            // redis
-            if (mem.object.get("redis")) |redis_val| {
-                if (redis_val == .object) {
-                    const rd = redis_val.object;
-                    if (rd.get("host")) |v| if (v == .string) {
-                        self.memory.redis.host = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (rd.get("port")) |v| if (v == .integer) {
-                        self.memory.redis.port = @intCast(v.integer);
-                    };
-                    if (rd.get("password")) |v| if (v == .string) {
-                        self.memory.redis.password = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (rd.get("db_index")) |v| if (v == .integer) {
-                        self.memory.redis.db_index = @intCast(v.integer);
-                    };
-                    if (rd.get("key_prefix")) |v| if (v == .string) {
-                        self.memory.redis.key_prefix = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (rd.get("ttl_seconds")) |v| if (v == .integer) {
-                        self.memory.redis.ttl_seconds = @intCast(v.integer);
-                    };
-                }
-            }
-
-            // api
-            if (mem.object.get("api")) |api_val| {
-                if (api_val == .object) {
-                    const api = api_val.object;
-                    if (api.get("url")) |v| if (v == .string) {
-                        self.memory.api.url = try self.allocator.dupe(u8, v.string);
-                    };
-                    if (api.get("api_key")) |v| if (v == .string) {
-                        self.memory.api.api_key = try decryptSecretField(self.allocator, self.config_path, v.string);
-                    };
-                    if (api.get("timeout_ms")) |v| if (v == .integer) {
-                        self.memory.api.timeout_ms = @intCast(v.integer);
-                    };
-                    if (api.get("namespace")) |v| if (v == .string) {
-                        self.memory.api.namespace = try self.allocator.dupe(u8, v.string);
                     };
                 }
             }

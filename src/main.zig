@@ -4449,7 +4449,7 @@ fn printOnboardUsage() void {
         \\  --api-key KEY     provider API key to persist in config
         \\  --provider PROV   default provider key (e.g. openai, openrouter, custom:https://...)
         \\  --model MODEL     default model for the provider (e.g. gpt-5.2, deepseek-chat)
-        \\  --memory MEM      memory backend key (e.g. markdown, sqlite, kg, memory)
+        \\  --memory MEM      memory backend key (e.g. markdown, sqlite, memory)
         \\
         \\Examples:
         \\  nullclaw onboard --api-key sk-... --provider openrouter

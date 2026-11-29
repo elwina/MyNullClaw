@@ -14,7 +14,6 @@ const SqliteMemory = if (build_options.enable_sqlite) @import("sqlite.zig").Sqli
 const NoneMemory = @import("none.zig").NoneMemory;
 const MarkdownMemory = @import("markdown.zig").MarkdownMemory;
 const InMemoryLruMemory = @import("memory_lru.zig").InMemoryLruMemory;
-const KgMemory = if (build_options.enable_memory_kg) @import("kg.zig").KgMemory else struct {};
 
 // ── Contract: common invariants ─────────────────────────────────────
 
@@ -49,7 +48,7 @@ fn contractBasics(m: Memory) !void {
     try std.testing.expectEqual(@as(usize, 0), listed.len);
 }
 
-/// Full CRUD contract for backends that truly persist (sqlite, lucid, postgres).
+/// Full CRUD contract for backends that truly persist (sqlite).
 /// After store(), the entry is retrievable via get(), recall(), list(), count().
 /// After forget(), the entry is gone.
 fn contractCrud(m: Memory) !void {
@@ -309,29 +308,6 @@ test "contract: memory_lru session_id" {
     try contractSessionId(mem.memory());
 }
 
-// ── KgMemory tests ──────────────────────────────────────────────────
-
-test "contract: kg basics" {
-    if (!build_options.enable_memory_kg) return;
-    var mem = try KgMemory.init(std.testing.allocator, ":memory:");
-    defer mem.deinit();
-    try contractBasics(mem.memory());
-}
-
-test "contract: kg crud" {
-    if (!build_options.enable_memory_kg) return;
-    var mem = try KgMemory.init(std.testing.allocator, ":memory:");
-    defer mem.deinit();
-    try contractCrud(mem.memory());
-}
-
-test "contract: kg session_id" {
-    if (!build_options.enable_memory_kg) return;
-    var mem = try KgMemory.init(std.testing.allocator, ":memory:");
-    defer mem.deinit();
-    try contractSessionId(mem.memory());
-}
-
 // ── Recall-after-store contract ──────────────────────────────────────
 
 fn recallAfterStoreContract(m: Memory) !void {
@@ -340,7 +316,7 @@ fn recallAfterStoreContract(m: Memory) !void {
     // The query must be a single FTS5 token — sqlite's FTS5 unicode61
     // tokenizer treats `_` as a separator, so a query like "recall_probe"
     // would split into the phrase ["recall", "probe"] and miss the
-    // sqlite/kg FTS path entirely. KG has no LIKE fallback, so a
+    // sqlite FTS path entirely. A
     // multi-token query would silently fail there. `xyz123uniquecontent`
     // is a single alphanumeric token that all three search paths
     // (FTS5 phrase, markdown substring, LRU substring) match identically.
@@ -383,11 +359,6 @@ test "stateful memory backends recall stored entries" {
         var lru = InMemoryLruMemory.init(std.testing.allocator, 100);
         defer lru.deinit();
         try recallAfterStoreContract(lru.memory());
-    }
-    if (build_options.enable_memory_kg) {
-        var kg = try KgMemory.init(std.testing.allocator, ":memory:");
-        defer kg.deinit();
-        try recallAfterStoreContract(kg.memory());
     }
 }
 
@@ -435,13 +406,6 @@ test "every engine survives store-then-deinit" {
     // none — no-op store, but contract still applies
     {
         var mem = NoneMemory.init();
-        defer mem.deinit();
-        try contractDeinitAfterStore(mem.memory());
-    }
-
-    // kg
-    if (build_options.enable_memory_kg) {
-        var mem = try KgMemory.init(std.testing.allocator, ":memory:");
         defer mem.deinit();
         try contractDeinitAfterStore(mem.memory());
     }

@@ -133,58 +133,37 @@ const EngineSelection = struct {
     enable_memory_none: bool = false,
     enable_memory_markdown: bool = false,
     enable_memory_memory: bool = false,
-    enable_memory_api: bool = false,
 
     // Optional backends
     enable_sqlite: bool = false,
     enable_memory_sqlite: bool = false,
-    enable_memory_lucid: bool = false,
-    enable_memory_redis: bool = false,
-    enable_memory_lancedb: bool = false,
-    enable_postgres: bool = false,
-    enable_memory_clickhouse: bool = false,
-    enable_memory_kg: bool = false,
 
     fn enableBase(self: *EngineSelection) void {
         self.enable_memory_none = true;
         self.enable_memory_markdown = true;
         self.enable_memory_memory = true;
-        self.enable_memory_api = true;
     }
 
     fn enableAllOptional(self: *EngineSelection) void {
         self.enable_memory_sqlite = true;
-        self.enable_memory_lucid = true;
-        self.enable_memory_redis = true;
-        self.enable_memory_lancedb = true;
-        self.enable_postgres = true;
-        self.enable_memory_clickhouse = true;
-        self.enable_memory_kg = true;
     }
 
     fn finalize(self: *EngineSelection) void {
-        // SQLite runtime is needed by sqlite/lucid/lancedb/kg memory backends.
-        self.enable_sqlite = self.enable_memory_sqlite or self.enable_memory_lucid or self.enable_memory_lancedb or self.enable_memory_kg;
+        // SQLite runtime is needed by the sqlite memory backend.
+        self.enable_sqlite = self.enable_memory_sqlite;
     }
 
     fn hasAnyBackend(self: EngineSelection) bool {
         return self.enable_memory_none or
             self.enable_memory_markdown or
             self.enable_memory_memory or
-            self.enable_memory_api or
-            self.enable_memory_sqlite or
-            self.enable_memory_lucid or
-            self.enable_memory_redis or
-            self.enable_memory_lancedb or
-            self.enable_postgres or
-            self.enable_memory_clickhouse or
-            self.enable_memory_kg;
+            self.enable_memory_sqlite;
     }
 };
 
 fn defaultEngines() EngineSelection {
     var selection = EngineSelection{};
-    // Default binary: practical local setup with file/memory/api plus sqlite.
+    // Default binary: practical local setup with file/memory plus sqlite.
     selection.enableBase();
     selection.enable_memory_sqlite = true;
     selection.finalize();
@@ -217,22 +196,8 @@ fn parseEnginesOption(raw: []const u8) !EngineSelection {
             selection.enable_memory_markdown = true;
         } else if (std.mem.eql(u8, token, "memory")) {
             selection.enable_memory_memory = true;
-        } else if (std.mem.eql(u8, token, "api")) {
-            selection.enable_memory_api = true;
         } else if (std.mem.eql(u8, token, "sqlite")) {
             selection.enable_memory_sqlite = true;
-        } else if (std.mem.eql(u8, token, "lucid")) {
-            selection.enable_memory_lucid = true;
-        } else if (std.mem.eql(u8, token, "redis")) {
-            selection.enable_memory_redis = true;
-        } else if (std.mem.eql(u8, token, "lancedb")) {
-            selection.enable_memory_lancedb = true;
-        } else if (std.mem.eql(u8, token, "postgres")) {
-            selection.enable_postgres = true;
-        } else if (std.mem.eql(u8, token, "clickhouse")) {
-            selection.enable_memory_clickhouse = true;
-        } else if (std.mem.eql(u8, token, "kg")) {
-            selection.enable_memory_kg = true;
         } else {
             std.log.err("unknown engine '{s}' in -Dengines list", .{token});
             return error.InvalidEnginesOption;
@@ -298,7 +263,7 @@ pub fn build(b: *std.Build) void {
     const engines_raw = b.option(
         []const u8,
         "engines",
-        "Memory engines list. Tokens: base|minimal|all|none|markdown|memory|api|sqlite|lucid|redis|lancedb|postgres|clickhouse|kg (default: base,sqlite)",
+        "Memory engines list. Tokens: base|minimal|all|none|markdown|memory|sqlite (default: base,sqlite)",
     );
     const engines = if (engines_raw) |raw| blk: {
         const parsed = parseEnginesOption(raw) catch {
@@ -310,15 +275,8 @@ pub fn build(b: *std.Build) void {
     const enable_memory_none = engines.enable_memory_none;
     const enable_memory_markdown = engines.enable_memory_markdown;
     const enable_memory_memory = engines.enable_memory_memory;
-    const enable_memory_api = engines.enable_memory_api;
     const enable_sqlite = engines.enable_sqlite;
     const enable_memory_sqlite = engines.enable_memory_sqlite;
-    const enable_memory_lucid = engines.enable_memory_lucid;
-    const enable_memory_redis = engines.enable_memory_redis;
-    const enable_memory_lancedb = engines.enable_memory_lancedb;
-    const enable_postgres = engines.enable_postgres;
-    const enable_memory_clickhouse = engines.enable_memory_clickhouse;
-    const enable_memory_kg = engines.enable_memory_kg;
     const enable_channel_qq = channels.enable_channel_qq;
 
     if (target.result.abi == .android) {
@@ -326,8 +284,6 @@ pub fn build(b: *std.Build) void {
     }
 
     const effective_enable_memory_sqlite = enable_sqlite and enable_memory_sqlite;
-    const effective_enable_memory_lucid = enable_sqlite and enable_memory_lucid;
-    const effective_enable_memory_lancedb = enable_sqlite and enable_memory_lancedb;
 
     if (enable_sqlite) {
         verifyVendoredSqliteHashes(b) catch {
@@ -351,15 +307,8 @@ pub fn build(b: *std.Build) void {
     build_options.addOption(bool, "enable_memory_none", enable_memory_none);
     build_options.addOption(bool, "enable_memory_markdown", enable_memory_markdown);
     build_options.addOption(bool, "enable_memory_memory", enable_memory_memory);
-    build_options.addOption(bool, "enable_memory_api", enable_memory_api);
     build_options.addOption(bool, "enable_sqlite", enable_sqlite);
-    build_options.addOption(bool, "enable_postgres", enable_postgres);
     build_options.addOption(bool, "enable_memory_sqlite", effective_enable_memory_sqlite);
-    build_options.addOption(bool, "enable_memory_lucid", effective_enable_memory_lucid);
-    build_options.addOption(bool, "enable_memory_redis", enable_memory_redis);
-    build_options.addOption(bool, "enable_memory_lancedb", effective_enable_memory_lancedb);
-    build_options.addOption(bool, "enable_memory_clickhouse", enable_memory_clickhouse);
-    build_options.addOption(bool, "enable_memory_kg", enable_memory_kg);
     build_options.addOption(bool, "enable_channel_qq", enable_channel_qq);
     const build_options_module = build_options.createModule();
     const compat_module = b.createModule(.{
@@ -379,9 +328,6 @@ pub fn build(b: *std.Build) void {
         module.addImport("compat", compat_module);
         if (sqlite3) |lib| {
             module.linkLibrary(lib);
-        }
-        if (enable_postgres) {
-            module.linkSystemLibrary("pq", .{});
         }
         if (target.result.os.tag == .windows) {
             module.linkSystemLibrary("ws2_32", .{});
@@ -417,9 +363,6 @@ pub fn build(b: *std.Build) void {
     // Link SQLite on the compile step (not the module)
     if (sqlite3) |lib| {
         exe.root_module.linkLibrary(lib);
-    }
-    if (enable_postgres) {
-        exe.root_module.linkSystemLibrary("pq", .{});
     }
     if (target.result.os.tag == .windows) {
         exe.root_module.linkSystemLibrary("ws2_32", .{});
@@ -463,9 +406,6 @@ pub fn build(b: *std.Build) void {
     if (sqlite3) |lib| {
         lib_tests.root_module.linkLibrary(lib);
     }
-    if (enable_postgres) {
-        lib_tests.root_module.linkSystemLibrary("pq", .{});
-    }
 
     const exe_tests = b.addTest(.{ .root_module = exe.root_module });
     test_step.dependOn(&b.addRunArtifact(lib_tests).step);
@@ -480,4 +420,14 @@ test "parse channels option accepts qq" {
     try std.testing.expect(!none.enable_channel_qq);
 
     try std.testing.expectError(error.InvalidChannelsOption, parseChannelsOption("telegram"));
+}
+
+test "parse engines option rejects removed engines" {
+    // Regression: api/lucid/redis/lancedb/postgres/clickhouse/kg engines were removed in minimal-claw phase 6.
+    for ([_][]const u8{ "api", "lucid", "redis", "lancedb", "postgres", "clickhouse", "kg" }) |token| {
+        try std.testing.expectError(error.InvalidEnginesOption, parseEnginesOption(token));
+    }
+    const all = try parseEnginesOption("all");
+    try std.testing.expect(all.enable_memory_sqlite);
+    try std.testing.expect(all.enable_sqlite);
 }

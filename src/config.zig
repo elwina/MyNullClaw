@@ -1154,12 +1154,6 @@ pub const Config = struct {
         defer if (serialized_memory.search.store.qdrant_api_key.ptr != self.memory.search.store.qdrant_api_key.ptr) {
             self.allocator.free(serialized_memory.search.store.qdrant_api_key);
         };
-        if (serialized_memory.api.api_key.len > 0) {
-            serialized_memory.api.api_key = try store.encryptSecret(self.allocator, serialized_memory.api.api_key);
-        }
-        defer if (serialized_memory.api.api_key.ptr != self.memory.api.api_key.ptr) {
-            self.allocator.free(serialized_memory.api.api_key);
-        };
         try writePrettyField(self.allocator, w, "  ", "memory", serialized_memory, ",\n");
         var serialized_gateway = self.gateway;
         serialized_gateway.paired_tokens = try hashGatewayTokensForStorage(self.allocator, self.gateway.paired_tokens);
@@ -2421,7 +2415,7 @@ test "syncFlatFields propagates nested values" {
         .allocator = std.testing.allocator,
     };
     cfg.default_temperature = 1.5;
-    cfg.memory.backend = "lucid";
+    cfg.memory.backend = "sqlite";
     cfg.memory.auto_save = false;
     cfg.heartbeat.enabled = true;
     cfg.heartbeat.interval_minutes = 10;
@@ -2433,7 +2427,7 @@ test "syncFlatFields propagates nested values" {
     cfg.syncFlatFields();
 
     try std.testing.expectEqual(@as(f64, 1.5), cfg.temperature);
-    try std.testing.expectEqualStrings("lucid", cfg.memory_backend);
+    try std.testing.expectEqualStrings("sqlite", cfg.memory_backend);
     try std.testing.expect(!cfg.memory_auto_save);
     try std.testing.expect(cfg.heartbeat_enabled);
     try std.testing.expectEqual(@as(u32, 10), cfg.heartbeat_interval_minutes);
@@ -4972,7 +4966,6 @@ test "save encrypts persisted api keys and parse decrypts them" {
         },
     };
     cfg.memory.search.store.qdrant_api_key = "qdrant-secret";
-    cfg.memory.api.api_key = "memory-secret";
 
     try cfg.save();
 
@@ -4988,7 +4981,6 @@ test "save encrypts persisted api keys and parse decrypts them" {
         "gsk-secret",
         "agent-secret",
         "qdrant-secret",
-        "memory-secret",
     };
     for (secret_values) |secret| {
         try std.testing.expect(std.mem.indexOf(u8, content, secret) == null);
@@ -5010,7 +5002,6 @@ test "save encrypts persisted api keys and parse decrypts them" {
     try std.testing.expectEqualStrings("gsk-secret", loaded.model_routes[0].api_key.?);
     try std.testing.expectEqualStrings("agent-secret", loaded.agents[0].api_key.?);
     try std.testing.expectEqualStrings("qdrant-secret", loaded.memory.search.store.qdrant_api_key);
-    try std.testing.expectEqualStrings("memory-secret", loaded.memory.api.api_key);
 }
 
 test "getProviderKey returns null for missing provider" {

@@ -54,8 +54,6 @@ test "backendUsesFiles" {
     try std.testing.expect(backendUsesFiles("hybrid"));
     try std.testing.expect(backendUsesFiles("markdown"));
     try std.testing.expect(!backendUsesFiles("sqlite"));
-    try std.testing.expect(!backendUsesFiles("postgres"));
-    try std.testing.expect(!backendUsesFiles("redis"));
     try std.testing.expect(!backendUsesFiles("none"));
 }
 
