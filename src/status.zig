@@ -250,17 +250,6 @@ pub fn run(allocator: std.mem.Allocator, sub_args: []const []const u8) !void {
         if (cfg.cost.enabled) "tracking enabled" else "disabled",
     });
 
-    // Hardware
-    try w.print("Hardware:    {s}\n", .{
-        if (cfg.hardware.enabled) "enabled" else "disabled",
-    });
-
-    // Peripherals
-    try w.print("Peripherals: {s} ({d} boards)\n", .{
-        if (cfg.peripherals.enabled) "enabled" else "disabled",
-        cfg.peripherals.boards.len,
-    });
-
     // Sandbox
     try w.print("Sandbox:     {s}\n", .{
         if (cfg.sandboxEnabled()) "enabled" else "disabled",

@@ -48,7 +48,6 @@ const allowed_exact_paths = [_][]const u8{
 const allowed_prefix_paths = [_][]const u8{
     "agent.",
     "autonomy.",
-    "browser.",
     "channels.",
     "diagnostics.",
     "http_request.",

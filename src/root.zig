@@ -87,7 +87,6 @@ pub const agent_routing = @import("agent_routing.zig");
 
 // Phase 5: Integrations
 pub const integrations = @import("integrations.zig");
-pub const rag = @import("rag.zig");
 pub const verbose = @import("verbose.zig");
 
 test {

@@ -14,15 +14,6 @@ pub const DEFAULT_MODEL_MAX_TOKENS: u32 = 8192;
 /// Re-exported from security/policy.zig — single source of truth (with methods).
 pub const AutonomyLevel = @import("security/policy.zig").AutonomyLevel;
 
-// ── Hardware Transport ──────────────────────────────────────────
-
-pub const HardwareTransport = enum {
-    none,
-    native,
-    serial,
-    probe,
-};
-
 // ── Sandbox Backend ─────────────────────────────────────────────
 
 pub const SandboxBackend = enum {
@@ -917,40 +908,10 @@ pub const GatewayConfig = struct {
     webhook_sync_for_workers: bool = false,
 };
 
-// ── Composio config ─────────────────────────────────────────────
-
-pub const ComposioConfig = struct {
-    enabled: bool = false,
-    api_key: ?[]const u8 = null,
-    entity_id: []const u8 = "default",
-};
-
 // ── Secrets config ──────────────────────────────────────────────
 
 pub const SecretsConfig = struct {
     encrypt: bool = true,
-};
-
-// ── Browser config ──────────────────────────────────────────────
-
-pub const BrowserComputerUseConfig = struct {
-    endpoint: []const u8 = "http://127.0.0.1:8787/v1/actions",
-    api_key: ?[]const u8 = null,
-    timeout_ms: u64 = 15_000,
-    allow_remote_endpoint: bool = false,
-    max_coordinate_x: ?i64 = null,
-    max_coordinate_y: ?i64 = null,
-};
-
-pub const BrowserConfig = struct {
-    enabled: bool = false,
-    session_name: ?[]const u8 = null,
-    backend: []const u8 = "agent_browser",
-    native_headless: bool = true,
-    native_webdriver_url: []const u8 = "http://127.0.0.1:9515",
-    native_chrome_path: ?[]const u8 = null,
-    computer_use: BrowserComputerUseConfig = .{},
-    allowed_domains: []const []const u8 = &.{},
 };
 
 // ── HTTP request config ─────────────────────────────────────────
@@ -1069,32 +1030,6 @@ pub const CostConfig = struct {
     monthly_limit_usd: f64 = 100.0,
     warn_at_percent: u8 = 80,
     allow_override: bool = false,
-};
-
-// ── Peripherals config ──────────────────────────────────────────
-
-pub const PeripheralBoardConfig = struct {
-    board: []const u8 = "",
-    transport: []const u8 = "serial",
-    path: ?[]const u8 = null,
-    baud: u32 = 115200,
-};
-
-pub const PeripheralsConfig = struct {
-    enabled: bool = false,
-    datasheet_dir: ?[]const u8 = null,
-    boards: []const PeripheralBoardConfig = &.{},
-};
-
-// ── Hardware config ─────────────────────────────────────────────
-
-pub const HardwareConfig = struct {
-    enabled: bool = false,
-    transport: HardwareTransport = .none,
-    serial_port: ?[]const u8 = null,
-    baud_rate: u32 = 115200,
-    probe_target: ?[]const u8 = null,
-    workspace_datasheets: bool = false,
 };
 
 // ── Workspace audit config ──────────────────────────────────────

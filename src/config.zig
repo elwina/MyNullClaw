@@ -74,7 +74,6 @@ pub fn shouldSerializeDefaultModelProviderField(provider: []const u8) bool {
 // ── Re-export all types so downstream `@import("config.zig").Foo` still works ──
 
 pub const AutonomyLevel = config_types.AutonomyLevel;
-pub const HardwareTransport = config_types.HardwareTransport;
 pub const SandboxBackend = config_types.SandboxBackend;
 pub const DiagnosticsConfig = config_types.DiagnosticsConfig;
 pub const AutonomyConfig = config_types.AutonomyConfig;
@@ -96,16 +95,10 @@ pub const QQConfig = config_types.QQConfig;
 pub const ChannelsConfig = config_types.ChannelsConfig;
 pub const MemoryConfig = config_types.MemoryConfig;
 pub const GatewayConfig = config_types.GatewayConfig;
-pub const ComposioConfig = config_types.ComposioConfig;
 pub const SecretsConfig = config_types.SecretsConfig;
-pub const BrowserComputerUseConfig = config_types.BrowserComputerUseConfig;
-pub const BrowserConfig = config_types.BrowserConfig;
 pub const HttpRequestConfig = config_types.HttpRequestConfig;
 pub const IdentityConfig = config_types.IdentityConfig;
 pub const CostConfig = config_types.CostConfig;
-pub const PeripheralBoardConfig = config_types.PeripheralBoardConfig;
-pub const PeripheralsConfig = config_types.PeripheralsConfig;
-pub const HardwareConfig = config_types.HardwareConfig;
 pub const WorkspaceAuditTriageConfig = config_types.WorkspaceAuditTriageConfig;
 pub const WorkspaceAuditConfig = config_types.WorkspaceAuditConfig;
 pub const SandboxConfig = config_types.SandboxConfig;
@@ -206,14 +199,10 @@ pub const Config = struct {
     channels: ChannelsConfig = .{},
     memory: MemoryConfig = .{},
     gateway: GatewayConfig = .{},
-    composio: ComposioConfig = .{},
     secrets: SecretsConfig = .{},
-    browser: BrowserConfig = .{},
     http_request: HttpRequestConfig = .{},
     identity: IdentityConfig = .{},
     cost: CostConfig = .{},
-    peripherals: PeripheralsConfig = .{},
-    hardware: HardwareConfig = .{},
     workspace_audit: WorkspaceAuditConfig = .{},
     security: SecurityConfig = .{},
     tools: ToolsConfig = .{},
@@ -1176,26 +1165,7 @@ pub const Config = struct {
         serialized_gateway.paired_tokens = try hashGatewayTokensForStorage(self.allocator, self.gateway.paired_tokens);
         defer freeGatewayTokensForStorage(self.allocator, serialized_gateway.paired_tokens);
         try writePrettyField(self.allocator, w, "  ", "gateway", serialized_gateway, ",\n");
-        var serialized_composio = self.composio;
-        if (serialized_composio.api_key) |api_key| {
-            serialized_composio.api_key = try store.encryptSecret(self.allocator, api_key);
-        }
-        defer if (serialized_composio.api_key) |api_key| {
-            if (self.composio.api_key == null or api_key.ptr != self.composio.api_key.?.ptr) {
-                self.allocator.free(api_key);
-            }
-        };
-        try writePrettyField(self.allocator, w, "  ", "composio", serialized_composio, ",\n");
         try writePrettyField(self.allocator, w, "  ", "secrets", self.secrets, ",\n");
-        try writePrettyField(self.allocator, w, "  ", "browser", .{
-            .enabled = self.browser.enabled,
-            .session_name = self.browser.session_name,
-            .backend = self.browser.backend,
-            .native_headless = self.browser.native_headless,
-            .native_webdriver_url = self.browser.native_webdriver_url,
-            .native_chrome_path = self.browser.native_chrome_path,
-            .allowed_domains = self.browser.allowed_domains,
-        }, ",\n");
         try writePrettyField(self.allocator, w, "  ", "http_request", .{
             .enabled = self.http_request.enabled,
             .max_response_size = self.http_request.max_response_size,
@@ -1226,12 +1196,8 @@ pub const Config = struct {
                 .sign_events = self.security.audit.sign_events,
             },
         }, ",\n");
-        try writePrettyField(self.allocator, w, "  ", "peripherals", .{
-            .enabled = self.peripherals.enabled,
-            .datasheet_dir = self.peripherals.datasheet_dir,
-        }, ",\n");
 
-        // Tools (with media.audio)
+        // Tools
         try w.print("  \"tools\": {{\n", .{});
         try w.print("    \"shell_timeout_secs\": {d},\n", .{self.tools.shell_timeout_secs});
         try w.print("    \"shell_max_output_bytes\": {d},\n", .{self.tools.shell_max_output_bytes});
@@ -1249,7 +1215,6 @@ pub const Config = struct {
         try writePrettyJsonInline(self.allocator, w, self.tools.trigger_punctuation, "    ");
         try w.print("\n  }},\n", .{});
 
-        try writePrettyField(self.allocator, w, "  ", "hardware", self.hardware, ",\n");
         try writePrettyField(self.allocator, w, "  ", "session", self.session, "\n");
 
         try w.print("}}\n", .{});
@@ -2164,19 +2129,7 @@ test "save roundtrip preserves extended config sections" {
     cfg.gateway.request_timeout_secs = 45;
     cfg.gateway.paired_tokens = &.{ "tok-1", "tok-2" };
 
-    cfg.composio.enabled = true;
-    cfg.composio.api_key = "comp-key";
-    cfg.composio.entity_id = "entity-1";
-
     cfg.secrets.encrypt = false;
-
-    cfg.browser.enabled = true;
-    cfg.browser.session_name = "demo";
-    cfg.browser.backend = "native";
-    cfg.browser.native_headless = false;
-    cfg.browser.native_webdriver_url = "http://127.0.0.1:9515";
-    cfg.browser.native_chrome_path = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-    cfg.browser.allowed_domains = &.{ "github.com", "docs.rs" };
 
     cfg.http_request.enabled = true;
     cfg.http_request.max_response_size = 12345;
@@ -2204,13 +2157,6 @@ test "save roundtrip preserves extended config sections" {
     cfg.security.audit.log_path = "custom.log";
     cfg.security.audit.max_size_mb = 9;
     cfg.security.audit.sign_events = true;
-
-    cfg.peripherals.enabled = true;
-    cfg.peripherals.datasheet_dir = "/tmp/ds";
-
-    cfg.hardware.serial_port = "/dev/tty.usbmodem1";
-    cfg.hardware.probe_target = "stm32f401cc";
-    cfg.hardware.workspace_datasheets = true;
 
     cfg.session.dm_scope = .per_peer;
     cfg.session.idle_minutes = 45;
@@ -2272,10 +2218,7 @@ test "save roundtrip preserves extended config sections" {
     try std.testing.expect(loaded.gateway.allow_public_bind);
     try std.testing.expectEqual(@as(usize, 2 * 1024 * 1024), loaded.gateway.max_body_size_bytes);
     try std.testing.expectEqual(@as(u64, 45), loaded.gateway.request_timeout_secs);
-    try std.testing.expect(loaded.composio.enabled);
     try std.testing.expect(!loaded.secrets.encrypt);
-    try std.testing.expect(loaded.browser.enabled);
-    try std.testing.expectEqual(@as(usize, 2), loaded.browser.allowed_domains.len);
     try std.testing.expect(loaded.http_request.enabled);
     try std.testing.expectEqualStrings("socks5://127.0.0.1:1080", loaded.http_request.proxy.?);
     try std.testing.expectEqualStrings("https://searx.example.com", loaded.http_request.search_base_url.?);
@@ -2286,8 +2229,6 @@ test "save roundtrip preserves extended config sections" {
     try std.testing.expectEqualStrings("aieos", loaded.identity.format);
     try std.testing.expectEqual(@as(u8, 70), loaded.cost.warn_at_percent);
     try std.testing.expectEqual(config_types.SandboxBackend.firejail, loaded.security.sandbox.backend);
-    try std.testing.expect(loaded.peripherals.enabled);
-    try std.testing.expectEqualStrings("/dev/tty.usbmodem1", loaded.hardware.serial_port.?);
     try std.testing.expectEqual(config_types.DmScope.per_peer, loaded.session.dm_scope);
     try std.testing.expectEqual(@as(usize, 1), loaded.session.identity_links.len);
     try std.testing.expectEqual(@as(usize, 2), loaded.gateway.paired_tokens.len);
@@ -3011,20 +2952,6 @@ test "json parse agent token_limit explicit remains false when omitted" {
     try std.testing.expectEqualStrings("UTC", cfg.agent.timezone);
 }
 
-test "json parse composio section" {
-    const allocator = std.testing.allocator;
-    const json =
-        \\{"composio": {"enabled": true, "api_key": "comp-key", "entity_id": "user1"}}
-    ;
-    var cfg = Config{ .workspace_dir = "/tmp/yc", .config_path = "/tmp/yc/config.json", .allocator = allocator };
-    try cfg.parseJson(json);
-    try std.testing.expect(cfg.composio.enabled);
-    try std.testing.expectEqualStrings("comp-key", cfg.composio.api_key.?);
-    try std.testing.expectEqualStrings("user1", cfg.composio.entity_id);
-    allocator.free(cfg.composio.api_key.?);
-    allocator.free(cfg.composio.entity_id);
-}
-
 test "json parse secrets section" {
     const allocator = std.testing.allocator;
     const json =
@@ -3046,20 +2973,6 @@ test "json parse identity section" {
     try std.testing.expectEqualStrings("id.json", cfg.identity.aieos_path.?);
     allocator.free(cfg.identity.format);
     allocator.free(cfg.identity.aieos_path.?);
-}
-
-test "json parse hardware section" {
-    const allocator = std.testing.allocator;
-    const json =
-        \\{"hardware": {"enabled": true, "transport": "serial", "serial_port": "/dev/ttyACM0", "baud_rate": 9600}}
-    ;
-    var cfg = Config{ .workspace_dir = "/tmp/yc", .config_path = "/tmp/yc/config.json", .allocator = allocator };
-    try cfg.parseJson(json);
-    try std.testing.expect(cfg.hardware.enabled);
-    try std.testing.expectEqual(HardwareTransport.serial, cfg.hardware.transport);
-    try std.testing.expectEqualStrings("/dev/ttyACM0", cfg.hardware.serial_port.?);
-    try std.testing.expectEqual(@as(u32, 9600), cfg.hardware.baud_rate);
-    allocator.free(cfg.hardware.serial_port.?);
 }
 
 test "json parse security section" {
@@ -3099,19 +3012,6 @@ test "json parse security sandbox backend values" {
         try cfg.parseJson(json);
         try std.testing.expectEqual(case.backend, cfg.security.sandbox.backend);
     }
-}
-
-test "json parse browser section" {
-    const allocator = std.testing.allocator;
-    const json =
-        \\{"browser": {"enabled": true, "backend": "auto", "native_headless": false}}
-    ;
-    var cfg = Config{ .workspace_dir = "/tmp/yc", .config_path = "/tmp/yc/config.json", .allocator = allocator };
-    try cfg.parseJson(json);
-    try std.testing.expect(cfg.browser.enabled);
-    try std.testing.expectEqualStrings("auto", cfg.browser.backend);
-    try std.testing.expect(!cfg.browser.native_headless);
-    allocator.free(cfg.browser.backend);
 }
 
 test "json parse empty object uses defaults" {
@@ -3488,21 +3388,6 @@ test "json parse gateway webhook_sync_for_workers" {
     }
 }
 
-test "json parse browser allowed domains" {
-    const allocator = std.testing.allocator;
-    const json =
-        \\{"browser": {"enabled": true, "allowed_domains": ["github.com", "docs.rs"]}}
-    ;
-    var cfg = Config{ .workspace_dir = "/tmp/yc", .config_path = "/tmp/yc/config.json", .allocator = allocator };
-    try cfg.parseJson(json);
-    try std.testing.expect(cfg.browser.enabled);
-    try std.testing.expectEqual(@as(usize, 2), cfg.browser.allowed_domains.len);
-    try std.testing.expectEqualStrings("github.com", cfg.browser.allowed_domains[0]);
-    try std.testing.expectEqualStrings("docs.rs", cfg.browser.allowed_domains[1]);
-    for (cfg.browser.allowed_domains) |d| allocator.free(d);
-    allocator.free(cfg.browser.allowed_domains);
-}
-
 test "json parse http_request search_base_url" {
     const allocator = std.testing.allocator;
     const json =
@@ -3778,8 +3663,7 @@ test "json parse all new fields together" {
         \\  "model_routes": [{"hint": "fast", "provider": "groq", "model": "llama-3.3-70b", "cost_class": "cheap", "quota_class": "normal"}],
         \\  "agents": {"list": [{"name": "helper", "provider": "anthropic", "model": "claude-haiku-3.5"}]},
         \\  "autonomy": {"allowed_commands": ["ls"]},
-        \\  "gateway": {"paired_tokens": ["tok-1"]},
-        \\  "browser": {"allowed_domains": ["example.com"]}
+        \\  "gateway": {"paired_tokens": ["tok-1"]}
         \\}
     ;
     var cfg = Config{ .workspace_dir = "/tmp/yc", .config_path = "/tmp/yc/config.json", .allocator = allocator };
@@ -3790,7 +3674,6 @@ test "json parse all new fields together" {
     try std.testing.expectEqual(@as(usize, 1), cfg.agents.len);
     try std.testing.expectEqual(@as(usize, 1), cfg.autonomy.allowed_commands.len);
     try std.testing.expectEqual(@as(usize, 1), cfg.gateway.paired_tokens.len);
-    try std.testing.expectEqual(@as(usize, 1), cfg.browser.allowed_domains.len);
     // Cleanup
     allocator.free(cfg.model_routes[0].hint);
     allocator.free(cfg.model_routes[0].provider);
@@ -3801,8 +3684,6 @@ test "json parse all new fields together" {
     allocator.free(cfg.autonomy.allowed_commands);
     allocator.free(cfg.gateway.paired_tokens[0]);
     allocator.free(cfg.gateway.paired_tokens);
-    allocator.free(cfg.browser.allowed_domains[0]);
-    allocator.free(cfg.browser.allowed_domains);
 }
 
 test "parse agents.defaults.model.primary" {
@@ -5092,7 +4973,6 @@ test "save encrypts persisted api keys and parse decrypts them" {
     };
     cfg.memory.search.store.qdrant_api_key = "qdrant-secret";
     cfg.memory.api.api_key = "memory-secret";
-    cfg.composio.api_key = "comp-secret";
 
     try cfg.save();
 
@@ -5109,7 +4989,6 @@ test "save encrypts persisted api keys and parse decrypts them" {
         "agent-secret",
         "qdrant-secret",
         "memory-secret",
-        "comp-secret",
     };
     for (secret_values) |secret| {
         try std.testing.expect(std.mem.indexOf(u8, content, secret) == null);
@@ -5132,7 +5011,6 @@ test "save encrypts persisted api keys and parse decrypts them" {
     try std.testing.expectEqualStrings("agent-secret", loaded.agents[0].api_key.?);
     try std.testing.expectEqualStrings("qdrant-secret", loaded.memory.search.store.qdrant_api_key);
     try std.testing.expectEqualStrings("memory-secret", loaded.memory.api.api_key);
-    try std.testing.expectEqualStrings("comp-secret", loaded.composio.api_key.?);
 }
 
 test "getProviderKey returns null for missing provider" {

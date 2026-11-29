@@ -2298,53 +2298,11 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
         }
     }
 
-    // Composio
-    if (root.get("composio")) |comp| {
-        if (comp == .object) {
-            if (comp.object.get("enabled")) |v| {
-                if (v == .bool) self.composio.enabled = v.bool;
-            }
-            if (comp.object.get("api_key")) |v| {
-                if (v == .string) self.composio.api_key = try decryptSecretField(self.allocator, self.config_path, v.string);
-            }
-            if (comp.object.get("entity_id")) |v| {
-                if (v == .string) self.composio.entity_id = try self.allocator.dupe(u8, v.string);
-            }
-        }
-    }
-
     // Secrets
     if (root.get("secrets")) |sec| {
         if (sec == .object) {
             if (sec.object.get("encrypt")) |v| {
                 if (v == .bool) self.secrets.encrypt = v.bool;
-            }
-        }
-    }
-
-    // Browser
-    if (root.get("browser")) |br| {
-        if (br == .object) {
-            if (br.object.get("enabled")) |v| {
-                if (v == .bool) self.browser.enabled = v.bool;
-            }
-            if (br.object.get("backend")) |v| {
-                if (v == .string) self.browser.backend = try self.allocator.dupe(u8, v.string);
-            }
-            if (br.object.get("native_headless")) |v| {
-                if (v == .bool) self.browser.native_headless = v.bool;
-            }
-            if (br.object.get("native_webdriver_url")) |v| {
-                if (v == .string) self.browser.native_webdriver_url = try self.allocator.dupe(u8, v.string);
-            }
-            if (br.object.get("native_chrome_path")) |v| {
-                if (v == .string) self.browser.native_chrome_path = try self.allocator.dupe(u8, v.string);
-            }
-            if (br.object.get("session_name")) |v| {
-                if (v == .string) self.browser.session_name = try self.allocator.dupe(u8, v.string);
-            }
-            if (br.object.get("allowed_domains")) |v| {
-                if (v == .array) self.browser.allowed_domains = try parseStringArray(self.allocator, v.array);
             }
         }
     }
@@ -2375,52 +2333,6 @@ pub fn parseJson(self: *Config, content: []const u8) !void {
             }
             if (hr.object.get("search_fallback_providers")) |v| {
                 if (v == .array) self.http_request.search_fallback_providers = try parseStringArray(self.allocator, v.array);
-            }
-        }
-    }
-
-    // Hardware
-    if (root.get("hardware")) |hw| {
-        if (hw == .object) {
-            if (hw.object.get("enabled")) |v| {
-                if (v == .bool) self.hardware.enabled = v.bool;
-            }
-            if (hw.object.get("serial_port")) |v| {
-                if (v == .string) self.hardware.serial_port = try self.allocator.dupe(u8, v.string);
-            }
-            if (hw.object.get("baud_rate")) |v| {
-                if (v == .integer) self.hardware.baud_rate = @intCast(v.integer);
-            }
-            if (hw.object.get("probe_target")) |v| {
-                if (v == .string) self.hardware.probe_target = try self.allocator.dupe(u8, v.string);
-            }
-            if (hw.object.get("workspace_datasheets")) |v| {
-                if (v == .bool) self.hardware.workspace_datasheets = v.bool;
-            }
-            if (hw.object.get("transport")) |v| {
-                if (v == .string) {
-                    if (std.mem.eql(u8, v.string, "none")) {
-                        self.hardware.transport = .none;
-                    } else if (std.mem.eql(u8, v.string, "native")) {
-                        self.hardware.transport = .native;
-                    } else if (std.mem.eql(u8, v.string, "serial")) {
-                        self.hardware.transport = .serial;
-                    } else if (std.mem.eql(u8, v.string, "probe")) {
-                        self.hardware.transport = .probe;
-                    }
-                }
-            }
-        }
-    }
-
-    // Peripherals
-    if (root.get("peripherals")) |per| {
-        if (per == .object) {
-            if (per.object.get("enabled")) |v| {
-                if (v == .bool) self.peripherals.enabled = v.bool;
-            }
-            if (per.object.get("datasheet_dir")) |v| {
-                if (v == .string) self.peripherals.datasheet_dir = try self.allocator.dupe(u8, v.string);
             }
         }
     }
