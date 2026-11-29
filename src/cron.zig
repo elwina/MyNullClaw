@@ -9,8 +9,6 @@ const json_util = @import("json_util.zig");
 const observability = @import("observability.zig");
 const admin_output = @import("admin_output.zig");
 const agent_routing = @import("agent_routing.zig");
-const telegram = @import("channels/telegram.zig");
-const signal = @import("channels/signal.zig");
 const Config = @import("config.zig").Config;
 const process_util = @import("tools/process_util.zig");
 const security_policy = @import("security/policy.zig");
@@ -124,32 +122,8 @@ fn parseChatType(raw: []const u8) ?agent_routing.ChatType {
 
 pub fn enrichDeliveryRouting(delivery: DeliveryConfig) DeliveryConfig {
     var enriched = delivery;
-    const channel = enriched.channel orelse return enriched;
+    if (enriched.channel == null) return enriched;
     const target = enriched.to orelse return enriched;
-
-    if (std.mem.eql(u8, channel, "telegram")) {
-        const base_chat_id = telegram.targetChatId(target);
-        if (enriched.peer_id == null) enriched.peer_id = base_chat_id;
-        if (enriched.peer_kind == null) {
-            enriched.peer_kind = if (telegram.targetThreadId(target) != null or
-                (base_chat_id.len > 0 and base_chat_id[0] == '-'))
-                .group
-            else
-                .direct;
-        }
-        return enriched;
-    }
-
-    if (std.mem.eql(u8, channel, "signal")) {
-        if (enriched.peer_id == null) enriched.peer_id = signal.signalGroupPeerId(target);
-        if (enriched.peer_kind == null) {
-            enriched.peer_kind = if (std.mem.startsWith(u8, target, signal.GROUP_TARGET_PREFIX))
-                .group
-            else
-                .direct;
-        }
-        return enriched;
-    }
 
     if (enriched.peer_kind != null and enriched.peer_id == null) {
         enriched.peer_id = target;
@@ -1415,28 +1389,15 @@ fn buildCronMainAgentMetadata(
     var buf: std.ArrayListUnmanaged(u8) = .empty;
     errdefer buf.deinit(allocator);
 
-    const peer_kind = delivery.peer_kind orelse blk: {
-        const inferred = enrichDeliveryRouting(.{
-            .channel = channel,
-            .to = chat_id,
-        });
-        break :blk inferred.peer_kind;
-    };
-    const peer_id = delivery.peer_id orelse blk: {
-        const inferred = enrichDeliveryRouting(.{
-            .channel = channel,
-            .to = chat_id,
-        });
-        break :blk inferred.peer_id;
-    };
-    var inferred_thread_buf: [32]u8 = undefined;
-    const thread_id = delivery.thread_id orelse if (std.mem.eql(u8, channel, "telegram"))
-        if (telegram.targetThreadId(chat_id)) |thread|
-            std.fmt.bufPrint(&inferred_thread_buf, "{d}", .{thread}) catch null
-        else
-            null
-    else
-        null;
+    const enriched = enrichDeliveryRouting(.{
+        .channel = channel,
+        .to = chat_id,
+        .peer_kind = delivery.peer_kind,
+        .peer_id = delivery.peer_id,
+    });
+    const peer_kind = enriched.peer_kind;
+    const peer_id = enriched.peer_id;
+    const thread_id = delivery.thread_id;
 
     var wrote_field = false;
     try buf.appendSlice(allocator, "{");
@@ -3589,6 +3550,7 @@ test "deliverViaMainAgent preserves account metadata and session key" {
         .channel = "telegram",
         .account_id = "backup",
         .to = "chat123",
+        .peer_kind = .direct,
     };
 
     const delivered = try deliverViaMainAgent(allocator, delivery, "job output here", true, &test_bus, "traffic");

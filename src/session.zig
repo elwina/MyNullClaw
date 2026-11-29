@@ -5039,7 +5039,7 @@ test "processMessage runtime slash commands persist across reload" {
         "/tts always provider test-provider limit 120 summary on audio on",
         "/session ttl 5m",
         "/focus incident-123",
-        "/dock-telegram",
+        "/dock-qq",
         "/activation always",
         "/send on",
         "/debug reset",
@@ -5049,7 +5049,7 @@ test "processMessage runtime slash commands persist across reload" {
         "/tts tagged provider replay-provider limit 77 summary off audio off",
         "/session ttl 30s",
         "/unfocus",
-        "/dock-slack",
+        "/dock-qq",
         "/activation mention",
         "/send inherit",
         "/elevated full",
@@ -5083,7 +5083,7 @@ test "processMessage runtime slash commands persist across reload" {
     try testing.expect(!live_session.agent.tts_audio);
     try testing.expectEqual(@as(?u64, 30), live_session.agent.session_ttl_secs);
     try testing.expect(live_session.agent.focus_target == null);
-    try testing.expectEqualStrings("slack", live_session.agent.dock_target.?);
+    try testing.expectEqualStrings("qq", live_session.agent.dock_target.?);
     try testing.expect(live_session.agent.activation_mode == .mention);
     try testing.expect(live_session.agent.send_mode == .inherit);
     try testing.expectEqual(@as(usize, 0), live_session.agent.historyLen());
@@ -5119,7 +5119,7 @@ test "processMessage runtime slash commands persist across reload" {
     try testing.expect(!restored.agent.tts_audio);
     try testing.expectEqual(@as(?u64, 30), restored.agent.session_ttl_secs);
     try testing.expect(restored.agent.focus_target == null);
-    try testing.expectEqualStrings("slack", restored.agent.dock_target.?);
+    try testing.expectEqualStrings("qq", restored.agent.dock_target.?);
     try testing.expect(restored.agent.activation_mode == .mention);
     try testing.expect(restored.agent.send_mode == .inherit);
     try testing.expectEqual(@as(usize, 0), restored.agent.historyLen());

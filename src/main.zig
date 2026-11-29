@@ -73,7 +73,7 @@ const TOP_LEVEL_USAGE = std.fmt.comptimePrint(
     \\  version      Show CLI version
     \\  doctor       Run diagnostics
     \\  cron         Manage scheduled tasks
-    \\  channel      Manage channels (Telegram, Discord, Slack, ...)
+    \\  channel      Manage channels (QQ)
     \\  skills       Manage skills
     \\  hardware     Discover and manage hardware
     \\  migrate      Migrate data from other agent runtimes
@@ -4759,7 +4759,7 @@ fn runOnboard(allocator: std.mem.Allocator, sub_args: []const []const u8) !void 
 // ── Channel Start ────────────────────────────────────────────────
 // Usage: nullclaw channel start [channel]
 // If a channel name is given, start that specific channel.
-// Otherwise, start the first available (Telegram first, then Signal).
+// Otherwise, start the first configured channel.
 // To run all configured channels/accounts together, use `nullclaw gateway`.
 
 fn canStartFromChannelCommand(channel_id: yc.channel_catalog.ChannelId) bool {
@@ -4768,61 +4768,6 @@ fn canStartFromChannelCommand(channel_id: yc.channel_catalog.ChannelId) bool {
         .cli, .webhook => false,
         else => true,
     };
-}
-
-const ResolvedRuntimeChannel = struct {
-    adapter_key: []const u8,
-    start_name: []const u8,
-};
-
-fn resolveConfiguredRuntimeChannel(config: *const yc.config.Config, requested: []const u8) ?ResolvedRuntimeChannel {
-    for (config.channels.external) |external_cfg| {
-        if (std.mem.eql(u8, external_cfg.runtime_name, requested)) {
-            return .{
-                .adapter_key = "external",
-                .start_name = external_cfg.runtime_name,
-            };
-        }
-    }
-
-    for (config.channels.maixcam) |maixcam_cfg| {
-        if (std.mem.eql(u8, maixcam_cfg.name, requested)) {
-            return .{
-                .adapter_key = "maixcam",
-                .start_name = maixcam_cfg.name,
-            };
-        }
-    }
-
-    return null;
-}
-
-fn printConfiguredRuntimeChannelNames(config: *const yc.config.Config) void {
-    var first = true;
-
-    for (config.channels.external) |external_cfg| {
-        if (external_cfg.runtime_name.len == 0) continue;
-        if (first) {
-            std.debug.print("Configured runtime channel names: {s}", .{external_cfg.runtime_name});
-        } else {
-            std.debug.print(", {s}", .{external_cfg.runtime_name});
-        }
-        first = false;
-    }
-
-    for (config.channels.maixcam) |maixcam_cfg| {
-        if (maixcam_cfg.name.len == 0 or std.mem.eql(u8, maixcam_cfg.name, "maixcam")) continue;
-        if (first) {
-            std.debug.print("Configured runtime channel names: {s}", .{maixcam_cfg.name});
-        } else {
-            std.debug.print(", {s}", .{maixcam_cfg.name});
-        }
-        first = false;
-    }
-
-    if (!first) {
-        std.debug.print("\n", .{});
-    }
 }
 
 fn printChannelStartSupported() void {
@@ -4836,7 +4781,6 @@ fn printChannelStartSupported() void {
 
 fn dispatchChannelStart(
     allocator: std.mem.Allocator,
-    args: []const []const u8,
     config: *const yc.config.Config,
     meta: yc.channel_catalog.ChannelMeta,
 ) !void {
@@ -4846,37 +4790,7 @@ fn dispatchChannelStart(
         std_compat.process.exit(1);
     }
 
-    switch (meta.id) {
-        .telegram => {
-            if (config.channels.telegramPrimary()) |tg_config| {
-                return runTelegramChannel(allocator, args, config.*, tg_config);
-            }
-            std.debug.print("Telegram channel is not configured.\n", .{});
-            std_compat.process.exit(1);
-        },
-        .signal => {
-            if (config.channels.signalPrimary()) |sig_config| {
-                return runSignalChannel(allocator, args, config, sig_config);
-            }
-            std.debug.print("Signal channel is not configured.\n", .{});
-            std_compat.process.exit(1);
-        },
-        .matrix => {
-            if (config.channels.matrixPrimary()) |mx_config| {
-                return runMatrixChannel(allocator, args, config, mx_config);
-            }
-            std.debug.print("Matrix channel is not configured.\n", .{});
-            std_compat.process.exit(1);
-        },
-        .max => {
-            if (config.channels.maxPrimary()) |max_config| {
-                return runMaxChannel(allocator, args, config, max_config);
-            }
-            std.debug.print("Max channel is not configured.\n", .{});
-            std_compat.process.exit(1);
-        },
-        else => return runGatewayChannel(allocator, config, meta.key),
-    }
+    return runGatewayChannel(allocator, config, meta.key);
 }
 
 fn hasConfiguredStartableChannels(config: *const yc.config.Config) bool {
@@ -4929,8 +4843,7 @@ fn printConfiguredButBuildDisabledChannelsHint(config: *const yc.config.Config) 
 
 fn printNoMessagingChannelConfiguredHint() void {
     std.debug.print("No messaging channel configured. Add to config.json:\n", .{});
-    std.debug.print("  Telegram: {{\"channels\": {{\"telegram\": {{\"accounts\": {{\"main\": {{\"bot_token\": \"...\"}}}}}}}}\n", .{});
-    std.debug.print("  Signal:   {{\"channels\": {{\"signal\": {{\"accounts\": {{\"main\": {{\"http_url\": \"http://127.0.0.1:8080\", \"account\": \"+1234567890\"}}}}}}}}\n", .{});
+    std.debug.print("  QQ: {{\"channels\": {{\"qq\": {{\"accounts\": {{\"main\": {{\"app_id\": \"...\", \"app_secret\": \"...\"}}}}}}}}\n", .{});
 }
 
 const ChannelStartBusDrainCtx = struct {
@@ -4998,51 +4911,19 @@ fn runChannelStart(allocator: std.mem.Allocator, args: []const []const u8) !void
                 std_compat.process.exit(1);
             }
 
-            const child_args: []const []const u8 = if (args.len > 1) args[1..] else &.{};
-            return dispatchChannelStart(allocator, child_args, &config, meta);
-        }
-
-        if (resolveConfiguredRuntimeChannel(&config, ch_name)) |resolved| {
-            const meta = yc.channel_catalog.findByKey(resolved.adapter_key) orelse unreachable;
-            if (!yc.channel_catalog.isBuildEnabled(meta.id)) {
-                std.debug.print("Channel {s} is configured via {s} but disabled in this build.\n", .{ ch_name, meta.key });
-                std.debug.print("Rebuild with -Dchannels={s} (or -Dchannels=all).\n", .{meta.key});
-                printChannelStartSupported();
-                std_compat.process.exit(1);
-            }
-            if (!canStartFromChannelCommand(meta.id)) {
-                std.debug.print("Channel {s} cannot be started via `channel start`.\n", .{ch_name});
-                printChannelStartSupported();
-                std_compat.process.exit(1);
-            }
-
-            return runGatewayChannel(allocator, &config, resolved.start_name);
+            return dispatchChannelStart(allocator, &config, meta);
         }
 
         std.debug.print("Unknown channel: {s}\n", .{ch_name});
         printChannelStartSupported();
-        printConfiguredRuntimeChannelNames(&config);
         std_compat.process.exit(1);
     }
 
-    // No channel specified -- keep historical preference:
-    // Telegram first, then Signal, then any other configured channel.
-    if (yc.channel_catalog.findByKey("telegram")) |meta| {
-        if (yc.channel_catalog.isConfigured(&config, meta.id)) {
-            return dispatchChannelStart(allocator, args, &config, meta);
-        }
-    }
-    if (yc.channel_catalog.findByKey("signal")) |meta| {
-        if (yc.channel_catalog.isConfigured(&config, meta.id)) {
-            return dispatchChannelStart(allocator, args, &config, meta);
-        }
-    }
-
+    // No channel specified -- start the first configured channel.
     for (yc.channel_catalog.known_channels) |meta| {
         if (!canStartFromChannelCommand(meta.id)) continue;
-        if (meta.id == .telegram or meta.id == .signal) continue;
         if (!yc.channel_catalog.isConfigured(&config, meta.id)) continue;
-        return dispatchChannelStart(allocator, args, &config, meta);
+        return dispatchChannelStart(allocator, &config, meta);
     }
 }
 
@@ -5097,7 +4978,7 @@ fn runGatewayChannel(allocator: std.mem.Allocator, config: *const yc.config.Conf
     }
 }
 
-// ── Signal Channel ─────────────────────────────────────────────────
+// ── Channel Startup ────────────────────────────────────────────────
 
 fn ensureChannelStartupCredentials(
     allocator: std.mem.Allocator,
@@ -5122,253 +5003,6 @@ fn ensureChannelStartupCredentials(
     std_compat.process.exit(1);
 }
 
-fn runSignalChannel(allocator: std.mem.Allocator, args: []const []const u8, config: *const yc.config.Config, signal_config: yc.config.SignalConfig) !void {
-    _ = args;
-    if (!build_options.enable_channel_signal) {
-        std.debug.print("Signal channel is disabled in this build.\n", .{});
-        std_compat.process.exit(1);
-    }
-
-    ensureChannelStartupCredentials(allocator, config);
-
-    const temperature = config.default_temperature;
-
-    std.debug.print("nullclaw Signal bot starting...\n", .{});
-    config.printModelConfig();
-    std.debug.print("  Temperature: {d:.1}\n", .{temperature});
-    std.debug.print("  Signal URL: {s}\n", .{signal_config.http_url});
-    std.debug.print("  Account: {s}\n", .{signal_config.account});
-    if (signal_config.allow_from.len == 0) {
-        std.debug.print("  Allowed users: (none — all messages will be denied)\n", .{});
-    } else if (signal_config.allow_from.len == 1 and std.mem.eql(u8, signal_config.allow_from[0], "*")) {
-        std.debug.print("  Allowed users: *\n", .{});
-    } else {
-        std.debug.print("  Allowed users:", .{});
-        for (signal_config.allow_from) |u| {
-            std.debug.print(" {s}", .{u});
-        }
-        std.debug.print("\n", .{});
-    }
-    std.debug.print("  Group policy: {s}\n", .{signal_config.group_policy});
-    if (signal_config.group_allow_from.len == 0) {
-        std.debug.print("  Group allowed senders: (fallback to allow_from)\n", .{});
-    } else if (signal_config.group_allow_from.len == 1 and std.mem.eql(u8, signal_config.group_allow_from[0], "*")) {
-        std.debug.print("  Group allowed senders: *\n", .{});
-    } else {
-        std.debug.print("  Group allowed senders:", .{});
-        for (signal_config.group_allow_from) |g| {
-            std.debug.print(" {s}", .{g});
-        }
-        std.debug.print("\n", .{});
-    }
-
-    // Env overrides for Signal
-    const env_http_url = std_compat.process.getEnvVarOwned(allocator, "SIGNAL_HTTP_URL") catch null;
-    defer if (env_http_url) |v| allocator.free(v);
-    const env_account = std_compat.process.getEnvVarOwned(allocator, "SIGNAL_ACCOUNT") catch null;
-    defer if (env_account) |v| allocator.free(v);
-    const effective_http_url = env_http_url orelse signal_config.http_url;
-    const effective_account = env_account orelse signal_config.account;
-
-    var sg = yc.channels.signal.SignalChannel.init(
-        allocator,
-        effective_http_url,
-        effective_account,
-        signal_config.allow_from,
-        signal_config.group_allow_from,
-        signal_config.ignore_attachments,
-        signal_config.ignore_stories,
-    );
-    sg.group_policy = signal_config.group_policy;
-    sg.account_id = signal_config.account_id;
-
-    // Verify health
-    if (!sg.healthCheck()) {
-        std.debug.print("Signal health check failed. Is signal-cli daemon running?\n", .{});
-        std.debug.print("  Run: signal-cli --account {s} daemon --http 127.0.0.1:8080\n", .{signal_config.account});
-        std_compat.process.exit(1);
-    }
-
-    std.debug.print("  Polling for messages... (Ctrl+C to stop)\n\n", .{});
-    const runtime = yc.channel_loop.ChannelRuntime.init(allocator, config) catch |err| {
-        std.debug.print("Runtime init failed: {}\n", .{err});
-        std_compat.process.exit(1);
-    };
-    defer runtime.deinit();
-    var loop_state = yc.channel_loop.SignalLoopState.init();
-    yc.channel_loop.runSignalLoop(allocator, config, runtime, &loop_state, &sg);
-}
-
-// ── Matrix Channel ────────────────────────────────────────────────
-
-fn runMatrixChannel(
-    allocator: std.mem.Allocator,
-    args: []const []const u8,
-    config: *const yc.config.Config,
-    matrix_config: yc.config.MatrixConfig,
-) !void {
-    _ = args;
-    if (!build_options.enable_channel_matrix) {
-        std.debug.print("Matrix channel is disabled in this build.\n", .{});
-        std_compat.process.exit(1);
-    }
-
-    ensureChannelStartupCredentials(allocator, config);
-
-    var mx = yc.channels.matrix.MatrixChannel.initFromConfig(allocator, matrix_config);
-
-    std.debug.print("nullclaw Matrix bot starting...\n", .{});
-    std.debug.print("  Provider: {s}\n", .{config.default_provider});
-    std.debug.print("  Homeserver: {s}\n", .{mx.homeserver});
-    std.debug.print("  Account ID: {s}\n", .{mx.account_id});
-    std.debug.print("  Room: {s}\n", .{mx.room_id});
-    std.debug.print("  Group policy: {s}\n", .{mx.group_policy});
-    if (mx.group_allow_from.len == 0) {
-        std.debug.print("  Group allowed senders: (fallback to allow_from)\n", .{});
-    } else if (mx.group_allow_from.len == 1 and std.mem.eql(u8, mx.group_allow_from[0], "*")) {
-        std.debug.print("  Group allowed senders: *\n", .{});
-    } else {
-        std.debug.print("  Group allowed senders:", .{});
-        for (mx.group_allow_from) |entry| {
-            std.debug.print(" {s}", .{entry});
-        }
-        std.debug.print("\n", .{});
-    }
-
-    if (!mx.healthCheck()) {
-        std.debug.print("Matrix health check failed. Verify homeserver/access_token.\n", .{});
-        std_compat.process.exit(1);
-    }
-
-    std.debug.print("  Polling for messages... (Ctrl+C to stop)\n\n", .{});
-
-    const runtime = yc.channel_loop.ChannelRuntime.init(allocator, config) catch |err| {
-        std.debug.print("Runtime init failed: {}\n", .{err});
-        std_compat.process.exit(1);
-    };
-    defer runtime.deinit();
-
-    var loop_state = yc.channel_loop.MatrixLoopState.init();
-    yc.channel_loop.runMatrixLoop(allocator, config, runtime, &loop_state, &mx);
-}
-
-// ── Max Channel ───────────────────────────────────────────────────
-
-fn runMaxChannel(
-    allocator: std.mem.Allocator,
-    args: []const []const u8,
-    config: *const yc.config.Config,
-    max_config: yc.config.MaxConfig,
-) !void {
-    _ = args;
-    if (!build_options.enable_channel_max) {
-        std.debug.print("Max channel is disabled in this build.\n", .{});
-        std_compat.process.exit(1);
-    }
-
-    ensureChannelStartupCredentials(allocator, config);
-
-    var mx = yc.channels.max.MaxChannel.initFromConfig(allocator, max_config);
-
-    if (mx.mode == .webhook) {
-        std.debug.print("nullclaw Max channel configured for webhook delivery.\n", .{});
-        return runGatewayChannel(allocator, config, "max");
-    }
-
-    std.debug.print("nullclaw Max bot starting...\n", .{});
-    std.debug.print("  Provider: {s}\n", .{config.default_provider});
-    std.debug.print("  Account ID: {s}\n", .{mx.account_id});
-    std.debug.print("  Mode: {s}\n", .{@tagName(mx.mode)});
-    std.debug.print("  Group policy: {s}\n", .{mx.group_policy});
-    if (mx.allow_from.len == 0) {
-        std.debug.print("  Allowed users: (none — all messages will be denied)\n", .{});
-    } else if (mx.allow_from.len == 1 and std.mem.eql(u8, mx.allow_from[0], "*")) {
-        std.debug.print("  Allowed users: *\n", .{});
-    } else {
-        std.debug.print("  Allowed users:", .{});
-        for (mx.allow_from) |u| {
-            std.debug.print(" {s}", .{u});
-        }
-        std.debug.print("\n", .{});
-    }
-
-    if (!mx.healthCheck()) {
-        std.debug.print("Max health check failed. Verify bot_token.\n", .{});
-        std_compat.process.exit(1);
-    }
-
-    std.debug.print("  Polling for messages... (Ctrl+C to stop)\n\n", .{});
-
-    const runtime = yc.channel_loop.ChannelRuntime.init(allocator, config) catch |err| {
-        std.debug.print("Runtime init failed: {}\n", .{err});
-        std_compat.process.exit(1);
-    };
-    defer runtime.deinit();
-
-    var loop_state = yc.channel_loop.MaxLoopState.init();
-    yc.channel_loop.runMaxLoop(allocator, config, runtime, &loop_state, &mx);
-}
-
-// ── Telegram Channel ───────────────────────────────────────────────-
-
-fn runTelegramChannel(allocator: std.mem.Allocator, args: []const []const u8, config: yc.config.Config, telegram_config: yc.config.TelegramConfig) !void {
-    if (!build_options.enable_channel_telegram) {
-        std.debug.print("Telegram channel is disabled in this build.\n", .{});
-        std_compat.process.exit(1);
-    }
-
-    // Determine allowed users: --user CLI args override config allow_from
-    var user_list: std.ArrayList([]const u8) = .empty;
-    defer user_list.deinit(allocator);
-    {
-        var i: usize = 0;
-        while (i < args.len) : (i += 1) {
-            if (std.mem.eql(u8, args[i], "--user") and i + 1 < args.len) {
-                i += 1;
-                user_list.append(allocator, args[i]) catch |err| log.err("failed to append user: {}", .{err});
-            }
-        }
-    }
-    const allowed: []const []const u8 = if (user_list.items.len > 0)
-        user_list.items
-    else
-        telegram_config.allow_from;
-
-    ensureChannelStartupCredentials(allocator, &config);
-    std.debug.print("nullclaw telegram bot starting...\n", .{});
-    config.printModelConfig();
-    std.debug.print("  Temperature: {d:.1}\n", .{config.default_temperature});
-    if (allowed.len == 0) {
-        std.debug.print("  Allowed users: (none — all messages will be denied)\n", .{});
-    } else if (allowed.len == 1 and std.mem.eql(u8, allowed[0], "*")) {
-        std.debug.print("  Allowed users: *\n", .{});
-    } else {
-        std.debug.print("  Allowed users:", .{});
-        for (allowed) |u| {
-            std.debug.print(" {s}", .{u});
-        }
-        std.debug.print("\n", .{});
-    }
-
-    var runtime_telegram_config = telegram_config;
-    runtime_telegram_config.allow_from = allowed;
-    var tg = yc.channels.telegram.TelegramChannel.initFromConfig(allocator, runtime_telegram_config);
-    tg.text_debounce_secs = yc.channels.telegram.TelegramChannel.textDebounceSecsFromMs(
-        config.messages.inbound.debounce_ms,
-    );
-    const runtime = yc.channel_loop.ChannelRuntime.init(allocator, &config) catch |err| {
-        std.debug.print("Runtime init failed: {}\n", .{err});
-        std_compat.process.exit(1);
-    };
-    defer runtime.deinit();
-    std.debug.print("  Tools: {d} loaded\n", .{runtime.tools.len});
-    std.debug.print("  Memory: {s}\n", .{if (runtime.mem_rt != null) "enabled" else "disabled"});
-    std.debug.print("  Polling for messages... (Ctrl+C to stop)\n\n", .{});
-
-    var loop_state = yc.channel_loop.TelegramLoopState.init();
-    yc.channel_loop.runTelegramLoop(allocator, &config, runtime, &loop_state, &tg);
-}
-
 // ── Auth ─────────────────────────────────────────────────────────
 
 fn runAuth(allocator: std.mem.Allocator, sub_args: []const []const u8) !void {
@@ -5385,16 +5019,10 @@ fn runAuth(allocator: std.mem.Allocator, sub_args: []const []const u8) !void {
     const codex = yc.providers.openai_codex;
     const auth_mod = yc.auth;
 
-    if (std.mem.eql(u8, provider_name, "weixin")) {
-        runAuthWeixin(allocator, subcmd, rest);
-        return;
-    }
-
     if (!std.mem.eql(u8, provider_name, "openai-codex")) {
         std.debug.print("Unknown auth provider: {s}\n\n", .{provider_name});
         std.debug.print("Available providers:\n", .{});
         std.debug.print("  openai-codex    ChatGPT Plus/Pro subscription (OAuth)\n", .{});
-        std.debug.print("  weixin          WeChat personal account (QR code scan)\n", .{});
         std_compat.process.exit(1);
     }
 
@@ -5489,158 +5117,14 @@ fn printAuthUsage() void {
         \\
         \\Providers:
         \\  openai-codex    ChatGPT Plus/Pro subscription (OAuth)
-        \\  weixin          WeChat personal account (QR code scan)
-        \\
-        \\Weixin options:
-        \\  --base-url <url>    iLink API base URL (default: https://ilinkai.weixin.qq.com/)
-        \\  --proxy <url>       HTTP proxy URL (e.g. http://localhost:7890)
-        \\  --timeout <secs>    Login timeout in seconds (default: 300)
         \\
         \\Examples:
         \\  nullclaw auth login openai-codex
         \\  nullclaw auth login openai-codex --import-codex
-        \\  nullclaw auth login weixin
-        \\  nullclaw auth login weixin --proxy http://localhost:7890
         \\  nullclaw auth status openai-codex
-        \\  nullclaw auth status weixin
         \\  nullclaw auth logout openai-codex
         \\
     , .{AUTH_SUBCOMMANDS}), .{});
-}
-
-fn runAuthWeixin(allocator: std.mem.Allocator, subcmd: []const u8, args: []const []const u8) void {
-    const weixin_mod = yc.channels.weixin;
-    const config_mutator = yc.config_mutator;
-
-    if (std.mem.eql(u8, subcmd, "login")) {
-        var opts = weixin_mod.LoginOptions{};
-
-        var i: usize = 0;
-        while (i < args.len) : (i += 1) {
-            if (std.mem.eql(u8, args[i], "--base-url") and i + 1 < args.len) {
-                i += 1;
-                opts.base_url = args[i];
-            } else if (std.mem.eql(u8, args[i], "--proxy") and i + 1 < args.len) {
-                i += 1;
-                opts.proxy = args[i];
-            } else if (std.mem.eql(u8, args[i], "--timeout") and i + 1 < args.len) {
-                i += 1;
-                const secs = std.fmt.parseInt(u64, args[i], 10) catch {
-                    std.debug.print("Invalid timeout value: {s}\n", .{args[i]});
-                    std.process.exit(1);
-                };
-                opts.timeout_ns = secs * std.time.ns_per_s;
-            } else {
-                std.debug.print("Unknown option: {s}\n", .{args[i]});
-                printAuthUsage();
-                std.process.exit(1);
-            }
-        }
-
-        std.debug.print("Starting Weixin (WeChat personal) login...\n\n", .{});
-
-        var result = weixin_mod.performLogin(allocator, opts) catch |err| {
-            std.debug.print("Weixin login failed: {s}\n", .{@errorName(err)});
-            std.process.exit(1);
-        };
-        defer result.deinit(allocator);
-
-        std.debug.print("\nLogin successful!\n", .{});
-        std.debug.print("  Account ID: {s}\n", .{result.account_id});
-        if (result.user_id.len > 0) {
-            std.debug.print("  User ID: {s}\n", .{result.user_id});
-        }
-
-        // Persist token to config
-        const token_json = std.fmt.allocPrint(allocator, "\"{s}\"", .{result.bot_token}) catch {
-            std.debug.print("\nCould not format token for config. Add manually:\n", .{});
-            printManualWeixinConfig(result.bot_token, result.base_url);
-            return;
-        };
-        defer allocator.free(token_json);
-
-        _ = config_mutator.mutateDefaultConfig(
-            allocator,
-            .set,
-            "channels.weixin.token",
-            token_json,
-            .{ .apply = true },
-        ) catch {
-            std.debug.print("\nCould not auto-save config. Add manually:\n", .{});
-            printManualWeixinConfig(result.bot_token, result.base_url);
-            return;
-        };
-
-        // Save base_url if it differs from default
-        if (!std.mem.eql(u8, result.base_url, "https://ilinkai.weixin.qq.com/")) {
-            const base_url_json = std.fmt.allocPrint(allocator, "\"{s}\"", .{result.base_url}) catch return;
-            defer allocator.free(base_url_json);
-            _ = config_mutator.mutateDefaultConfig(
-                allocator,
-                .set,
-                "channels.weixin.base_url",
-                base_url_json,
-                .{ .apply = true },
-            ) catch {};
-        }
-
-        std.debug.print("\nConfig updated. Start the gateway with:\n", .{});
-        std.debug.print("  nullclaw gateway\n\n", .{});
-        std.debug.print("To restrict which WeChat users can send messages, add their user IDs\n", .{});
-        std.debug.print("to channels.weixin.allow_from in your config.\n", .{});
-    } else if (std.mem.eql(u8, subcmd, "status")) {
-        var arena = std.heap.ArenaAllocator.init(allocator);
-        defer arena.deinit();
-        var cfg = yc.config.Config.load(arena.allocator()) catch {
-            std.debug.print("weixin: could not load config\n", .{});
-            return;
-        };
-        defer cfg.deinit();
-
-        if (cfg.channels.weixinPrimary()) |weixin_cfg| {
-            if (weixin_cfg.token.len > 0) {
-                std.debug.print("weixin: authenticated\n", .{});
-                std.debug.print("  Token: {s}...{s}\n", .{
-                    weixin_cfg.token[0..@min(8, weixin_cfg.token.len)],
-                    if (weixin_cfg.token.len > 8) weixin_cfg.token[weixin_cfg.token.len - 4 ..] else "",
-                });
-                std.debug.print("  Base URL: {s}\n", .{weixin_cfg.base_url});
-            } else {
-                std.debug.print("weixin: not authenticated (token empty)\n", .{});
-                std.debug.print("  Run `nullclaw auth login weixin` to authenticate.\n", .{});
-            }
-        } else {
-            std.debug.print("weixin: not configured\n", .{});
-            std.debug.print("  Run `nullclaw auth login weixin` to authenticate.\n", .{});
-        }
-    } else if (std.mem.eql(u8, subcmd, "logout")) {
-        _ = config_mutator.mutateDefaultConfig(
-            allocator,
-            .unset,
-            "channels.weixin.token",
-            null,
-            .{ .apply = true },
-        ) catch |err| {
-            std.debug.print("Failed to remove weixin credentials: {s}\n", .{@errorName(err)});
-            return;
-        };
-        std.debug.print("weixin: credentials removed.\n", .{});
-    } else {
-        std.debug.print("Unknown auth command: {s}\n\n", .{subcmd});
-        printAuthUsage();
-        std.process.exit(1);
-    }
-}
-
-fn printManualWeixinConfig(token: []const u8, base_url: []const u8) void {
-    std.debug.print("\nAdd the following to the channels section of your nullclaw config:\n\n", .{});
-    std.debug.print("  \"weixin\": [{{\n", .{});
-    std.debug.print("    \"token\": \"{s}\",\n", .{token});
-    if (!std.mem.eql(u8, base_url, "https://ilinkai.weixin.qq.com/")) {
-        std.debug.print("    \"base_url\": \"{s}\",\n", .{base_url});
-    }
-    std.debug.print("    \"allow_from\": []\n", .{});
-    std.debug.print("  }}]\n", .{});
 }
 
 fn runAuthDeviceCodeLogin(
@@ -6362,68 +5846,21 @@ test "hasConfiguredStartableChannels ignores cli and webhook-only defaults" {
     try std.testing.expect(!hasConfiguredStartableChannels(&cfg));
 }
 
-test "hasConfiguredStartableChannels returns true when telegram configured" {
+test "hasConfiguredStartableChannels returns true when qq configured" {
     const cfg = yc.config.Config{
         .workspace_dir = "/tmp/nullclaw-test",
         .config_path = "/tmp/nullclaw-test/config.json",
         .default_model = "openrouter/auto",
         .allocator = std.testing.allocator,
         .channels = .{
-            .telegram = &[_]yc.config.TelegramConfig{
-                .{ .account_id = "main", .bot_token = "123:abc" },
+            .qq = &[_]yc.config.QQConfig{
+                .{ .account_id = "main", .app_id = "appid", .app_secret = "appsecret" },
             },
         },
     };
 
-    if (!yc.channel_catalog.isBuildEnabled(.telegram)) return error.SkipZigTest;
+    if (!yc.channel_catalog.isBuildEnabled(.qq)) return error.SkipZigTest;
     try std.testing.expect(hasConfiguredStartableChannels(&cfg));
-}
-
-test "resolveConfiguredRuntimeChannel matches external plugin name" {
-    const cfg = yc.config.Config{
-        .workspace_dir = "/tmp/nullclaw-test",
-        .config_path = "/tmp/nullclaw-test/config.json",
-        .default_model = "openrouter/auto",
-        .allocator = std.testing.allocator,
-        .channels = .{
-            .external = &[_]yc.config.ExternalChannelConfig{
-                .{
-                    .account_id = "main",
-                    .runtime_name = "whatsapp_web",
-                    .transport = .{
-                        .command = "nullclaw-plugin-whatsapp-web",
-                    },
-                },
-            },
-        },
-    };
-
-    const resolved = resolveConfiguredRuntimeChannel(&cfg, "whatsapp_web") orelse
-        return error.TestUnexpectedResult;
-    try std.testing.expectEqualStrings("external", resolved.adapter_key);
-    try std.testing.expectEqualStrings("whatsapp_web", resolved.start_name);
-}
-
-test "resolveConfiguredRuntimeChannel matches custom maixcam name" {
-    const cfg = yc.config.Config{
-        .workspace_dir = "/tmp/nullclaw-test",
-        .config_path = "/tmp/nullclaw-test/config.json",
-        .default_model = "openrouter/auto",
-        .allocator = std.testing.allocator,
-        .channels = .{
-            .maixcam = &[_]yc.config.MaixCamConfig{
-                .{
-                    .account_id = "cam-main",
-                    .name = "vision-lab",
-                },
-            },
-        },
-    };
-
-    const resolved = resolveConfiguredRuntimeChannel(&cfg, "vision-lab") orelse
-        return error.TestUnexpectedResult;
-    try std.testing.expectEqualStrings("maixcam", resolved.adapter_key);
-    try std.testing.expectEqualStrings("vision-lab", resolved.start_name);
 }
 
 test "hasConfiguredButBuildDisabledStartableChannels detects configured disabled channel" {
@@ -6433,13 +5870,13 @@ test "hasConfiguredButBuildDisabledStartableChannels detects configured disabled
         .default_model = "openrouter/auto",
         .allocator = std.testing.allocator,
         .channels = .{
-            .telegram = &[_]yc.config.TelegramConfig{
-                .{ .account_id = "main", .bot_token = "123:abc" },
+            .qq = &[_]yc.config.QQConfig{
+                .{ .account_id = "main", .app_id = "appid", .app_secret = "appsecret" },
             },
         },
     };
 
-    try std.testing.expectEqual(!yc.channel_catalog.isBuildEnabled(.telegram), hasConfiguredButBuildDisabledStartableChannels(&cfg));
+    try std.testing.expectEqual(!yc.channel_catalog.isBuildEnabled(.qq), hasConfiguredButBuildDisabledStartableChannels(&cfg));
 }
 
 test "hasStartupProviderCredentials accepts configured primary key" {

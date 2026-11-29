@@ -503,7 +503,7 @@ pub fn mutateDefaultConfig(
 }
 
 test "pathRequiresRestart detects structural paths" {
-    try std.testing.expect(pathRequiresRestart("channels.telegram.accounts.default.bot_token"));
+    try std.testing.expect(pathRequiresRestart("channels.qq.accounts.default.bot_token"));
     try std.testing.expect(pathRequiresRestart("runtime.kind"));
     try std.testing.expect(pathRequiresRestart("memory.backend"));
     // A running session may have a /queue override; only new sessions read the configured default.
@@ -512,7 +512,7 @@ test "pathRequiresRestart detects structural paths" {
 }
 
 test "isAllowedPath accepts channels and memory path" {
-    try std.testing.expect(isAllowedPath("channels.telegram.accounts.default.bot_token"));
+    try std.testing.expect(isAllowedPath("channels.qq.accounts.default.bot_token"));
     try std.testing.expect(isAllowedPath("memory.backend"));
     try std.testing.expect(!isAllowedPath("identity.format"));
 }

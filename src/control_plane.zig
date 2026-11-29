@@ -1,22 +1,8 @@
 const std = @import("std");
-const interaction_commands = @import("interactions/commands.zig");
 
 pub const SlashCommand = struct {
     name: []const u8,
     arg: []const u8,
-};
-
-pub const TelegramBotCommandScope = enum {
-    default,
-    all_private_chats,
-    all_group_chats,
-};
-
-pub const TelegramBotCommandOptions = struct {
-    scope: TelegramBotCommandScope = .default,
-    include_bind_command: bool = true,
-    include_topic_command: bool = true,
-    include_topics_command: bool = true,
 };
 
 pub const HELP_TEXT =
@@ -49,58 +35,11 @@ pub const HELP_TEXT =
     \\
     \\Access and integrations:
     \\  /allowlist, /approve, /context
-    \\  /dock-telegram, /dock-discord, /dock-slack
+    \\  /dock-qq
     \\  /activation, /send, /elevated, /bash
-    \\
-    \\Telegram forums (if enabled):
-    \\  /topic <name>, /topics, /topic-map
     \\
     \\  exit, quit
 ;
-
-fn appendTelegramBotCommandScope(
-    out: *std.ArrayListUnmanaged(u8),
-    allocator: std.mem.Allocator,
-    scope: TelegramBotCommandScope,
-) !void {
-    switch (scope) {
-        .default => try out.appendSlice(allocator, "{\"type\":\"default\"}"),
-        .all_private_chats => try out.appendSlice(allocator, "{\"type\":\"all_private_chats\"}"),
-        .all_group_chats => try out.appendSlice(allocator, "{\"type\":\"all_group_chats\"}"),
-    }
-}
-
-pub fn buildTelegramBotCommandsJson(
-    allocator: std.mem.Allocator,
-    opts: TelegramBotCommandOptions,
-) ![]u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
-    errdefer out.deinit(allocator);
-
-    try out.appendSlice(allocator, "{\"commands\":[");
-    try interaction_commands.appendTelegramCommandCatalogJson(&out, allocator, .{
-        .include_bind_command = opts.include_bind_command,
-        .include_topic_command = opts.scope != .all_private_chats and opts.include_topic_command,
-        .include_topics_command = opts.scope != .all_private_chats and opts.include_topics_command,
-    });
-    try out.appendSlice(allocator, "],\"scope\":");
-    try appendTelegramBotCommandScope(&out, allocator, opts.scope);
-    try out.appendSlice(allocator, "}");
-    return try out.toOwnedSlice(allocator);
-}
-
-pub fn buildTelegramDeleteBotCommandsJson(
-    allocator: std.mem.Allocator,
-    scope: TelegramBotCommandScope,
-) ![]u8 {
-    var out: std.ArrayListUnmanaged(u8) = .empty;
-    errdefer out.deinit(allocator);
-
-    try out.appendSlice(allocator, "{\"scope\":");
-    try appendTelegramBotCommandScope(&out, allocator, scope);
-    try out.appendSlice(allocator, "}");
-    return try out.toOwnedSlice(allocator);
-}
 
 pub fn parseSlashCommand(message: []const u8) ?SlashCommand {
     const trimmed = std.mem.trim(u8, message, " \t\r\n");
@@ -177,66 +116,4 @@ test "isStopLikeCommand rejects non-control commands" {
     try std.testing.expect(!isStopLikeCommand("/aborted"));
     try std.testing.expect(!isStopLikeCommand("/help"));
     try std.testing.expect(!isStopLikeCommand(""));
-}
-
-test "telegram bot command payload includes grouped menu commands" {
-    const json = try buildTelegramBotCommandsJson(std.testing.allocator, .{});
-    defer std.testing.allocator.free(json);
-
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"menu\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"allowlist\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"memory\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"skills\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"skill\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"iskill\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"doctor\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"tasks\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"bind\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"poll\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"topic\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"topics\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"scope\":{\"type\":\"default\"}") != null);
-}
-
-test "buildTelegramBotCommandsJson omits topic commands when disabled" {
-    const json = try buildTelegramBotCommandsJson(std.testing.allocator, .{
-        .include_topic_command = false,
-        .include_topics_command = false,
-    });
-    defer std.testing.allocator.free(json);
-
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"menu\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"topic\"") == null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"topics\"") == null);
-}
-
-test "buildTelegramBotCommandsJson omits bind command when disabled" {
-    const json = try buildTelegramBotCommandsJson(std.testing.allocator, .{
-        .include_bind_command = false,
-    });
-    defer std.testing.allocator.free(json);
-
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"menu\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"bind\"") == null);
-}
-
-test "buildTelegramBotCommandsJson omits topic commands in private scope" {
-    const json = try buildTelegramBotCommandsJson(std.testing.allocator, .{
-        .scope = .all_private_chats,
-        .include_topic_command = true,
-        .include_topics_command = true,
-    });
-    defer std.testing.allocator.free(json);
-
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"scope\":{\"type\":\"all_private_chats\"}") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"menu\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"topic\"") == null);
-    try std.testing.expect(std.mem.indexOf(u8, json, "\"command\":\"topics\"") == null);
-}
-
-test "buildTelegramDeleteBotCommandsJson includes scope" {
-    const json = try buildTelegramDeleteBotCommandsJson(std.testing.allocator, .all_group_chats);
-    defer std.testing.allocator.free(json);
-
-    try std.testing.expectEqualStrings("{\"scope\":{\"type\":\"all_group_chats\"}}", json);
 }

@@ -793,25 +793,6 @@ fn resolveInboundRouteSessionKeyWithMetadata(
     else
         return null;
 
-    if (std.mem.eql(u8, msg.channel, "telegram") and
-        peer.kind == .group and
-        meta.thread_id != null)
-    {
-        const topic_peer_id = std.fmt.allocPrint(allocator, "{s}:thread:{s}", .{ peer.id, meta.thread_id.? }) catch return null;
-        defer allocator.free(topic_peer_id);
-
-        const route = agent_routing.resolveRouteWithSession(allocator, .{
-            .channel = msg.channel,
-            .account_id = account_id,
-            .peer = .{ .kind = peer.kind, .id = topic_peer_id },
-            .parent_peer = peer,
-            .guild_id = meta.guild_id,
-            .team_id = meta.team_id,
-        }, config.agent_bindings, config.agents, config.session) catch return null;
-        allocator.free(route.main_session_key);
-        return route.session_key;
-    }
-
     const route = agent_routing.resolveRouteWithSession(allocator, .{
         .channel = msg.channel,
         .account_id = account_id,
@@ -854,25 +835,6 @@ fn resolveInboundMainSessionKeyWithMetadata(
         }, meta) orelse return null
     else
         return null;
-
-    if (std.mem.eql(u8, msg.channel, "telegram") and
-        peer.kind == .group and
-        meta.thread_id != null)
-    {
-        const topic_peer_id = std.fmt.allocPrint(allocator, "{s}:thread:{s}", .{ peer.id, meta.thread_id.? }) catch return null;
-        defer allocator.free(topic_peer_id);
-
-        const route = agent_routing.resolveRouteWithSession(allocator, .{
-            .channel = msg.channel,
-            .account_id = account_id,
-            .peer = .{ .kind = peer.kind, .id = topic_peer_id },
-            .parent_peer = peer,
-            .guild_id = meta.guild_id,
-            .team_id = meta.team_id,
-        }, config.agent_bindings, config.agents, config.session) catch return null;
-        allocator.free(route.session_key);
-        return route.main_session_key;
-    }
 
     const route = agent_routing.resolveRouteWithSession(allocator, .{
         .channel = msg.channel,
@@ -936,41 +898,14 @@ fn buildInboundRoutingPlan(
     };
 }
 
-const SlackStatusTarget = struct {
-    channel_id: []const u8,
-    thread_ts: []const u8,
-};
-
-fn resolveSlackStatusTarget(meta: channel_adapters.InboundMetadata, chat_id: []const u8) ?SlackStatusTarget {
-    var channel_id = meta.channel_id orelse chat_id;
-    if (std.mem.indexOfScalar(u8, channel_id, ':')) |idx| {
-        if (idx > 0) channel_id = channel_id[0..idx];
-    }
-    if (channel_id.len == 0) return null;
-
-    const thread_ts = meta.thread_id orelse meta.message_id orelse return null;
-    if (thread_ts.len == 0) return null;
-
-    return .{
-        .channel_id = channel_id,
-        .thread_ts = thread_ts,
-    };
-}
-
 fn resolveTypingRecipient(
     allocator: std.mem.Allocator,
-    channel_name: []const u8,
     chat_id: []const u8,
     meta: channel_adapters.InboundMetadata,
 ) ?[]u8 {
     if (meta.typing_recipient) |recipient| {
         if (recipient.len == 0) return null;
         return allocator.dupe(u8, recipient) catch null;
-    }
-
-    if (std.mem.eql(u8, channel_name, "slack")) {
-        const slack_target = resolveSlackStatusTarget(meta, chat_id) orelse return null;
-        return std.fmt.allocPrint(allocator, "{s}:{s}", .{ slack_target.channel_id, slack_target.thread_ts }) catch null;
     }
 
     if (chat_id.len == 0) return null;
@@ -1021,7 +956,7 @@ fn sendInboundProcessingIndicator(
 ) ?[]u8 {
     const ch = resolveOutboundChannel(registry, channel_name, account_id) orelse return null;
 
-    const recipient = resolveTypingRecipient(allocator, channel_name, chat_id, meta) orelse return null;
+    const recipient = resolveTypingRecipient(allocator, chat_id, meta) orelse return null;
     ch.startTyping(recipient) catch {
         allocator.free(recipient);
         return null;
@@ -1078,6 +1013,10 @@ fn publishStreamingChunk(ctx_ptr: *anyopaque, event: streaming.Event) void {
         return;
     };
     ctx.emitted_chunk = true;
+}
+
+fn shouldSuppressGroupReply(is_group: bool, reply: []const u8) bool {
+    return is_group and std.mem.indexOf(u8, reply, "[NO_REPLY]") != null;
 }
 
 fn makeAssistantReplyOutbound(
@@ -1340,11 +1279,6 @@ fn processInboundMessage(
         stream_sink = makeStreamingSinkForChannel(use_streaming_outbound, raw_sink, &outbound_tag_filter);
     }
 
-    if (std.mem.eql(u8, msg.channel, "max")) {
-        channels_mod.max.setInteractiveOwnerContext(msg.sender_id);
-        defer channels_mod.max.setInteractiveOwnerContext(null);
-    }
-
     const reply = runtime.session_mgr.processMessageStreaming(
         routing_plan.session_key,
         msg.content,
@@ -1373,6 +1307,12 @@ fn processInboundMessage(
         return;
     };
     defer allocator.free(reply);
+
+    const is_group = if (routing_plan.conversation_context) |cc| cc.is_group orelse false else false;
+    if (shouldSuppressGroupReply(is_group, reply)) {
+        log.info("Smart reply: skipping non-essential group message", .{});
+        return;
+    }
 
     if ((parsed_meta.fields.replace_message orelse false) and parsed_meta.fields.message_id != null) {
         if (outbound_channel) |channel| {
@@ -1971,11 +1911,11 @@ test "inboundDispatchShardIndex keeps routed session on same worker" {
     const allocator = std.testing.allocator;
     const bindings = [_]agent_routing.AgentBinding{
         .{
-            .agent_id = "tg-ops",
+            .agent_id = "qq-ops",
             .match = .{
-                .channel = "telegram",
+                .channel = "qq",
                 .account_id = "backup",
-                .peer = .{ .kind = .group, .id = "-100123:thread:77" },
+                .peer = .{ .kind = .group, .id = "777" },
             },
         },
     };
@@ -1985,31 +1925,31 @@ test "inboundDispatchShardIndex keeps routed session on same worker" {
         .allocator = allocator,
         .agent_bindings = &bindings,
         .channels = .{
-            .telegram = &[_]@import("config_types.zig").TelegramConfig{
-                .{ .account_id = "backup", .bot_token = "token" },
+            .qq = &[_]@import("config_types.zig").QQConfig{
+                .{ .account_id = "backup" },
             },
         },
     };
     const first = bus_mod.InboundMessage{
-        .channel = "telegram",
+        .channel = "qq",
         .sender_id = "system:cron",
-        .chat_id = "chat-42",
+        .chat_id = "group:777:msg-1",
         .content = "first",
         .session_key = "raw:first",
-        .metadata_json = "{\"account_id\":\"backup\",\"peer_kind\":\"group\",\"peer_id\":\"-100123\",\"thread_id\":\"77\"}",
+        .metadata_json = "{\"account_id\":\"backup\",\"peer_kind\":\"group\",\"peer_id\":\"777\",\"thread_id\":\"77\"}",
     };
     const second = bus_mod.InboundMessage{
-        .channel = "telegram",
+        .channel = "qq",
         .sender_id = "system:cron",
-        .chat_id = "chat-42",
+        .chat_id = "group:777:msg-2",
         .content = "second",
         .session_key = "raw:second",
-        .metadata_json = "{\"account_id\":\"backup\",\"peer_kind\":\"group\",\"peer_id\":\"-100123\",\"thread_id\":\"77\"}",
+        .metadata_json = "{\"account_id\":\"backup\",\"peer_kind\":\"group\",\"peer_id\":\"777\",\"thread_id\":\"77\"}",
     };
 
     const worker_count = INBOUND_DISPATCH_WORKER_COUNT;
     const shard_count: u64 = @intCast(worker_count);
-    const expected_shard: usize = @intCast(std.hash.Wyhash.hash(0, "agent:tg-ops:main") % shard_count);
+    const expected_shard: usize = @intCast(std.hash.Wyhash.hash(0, "agent:qq-ops:main") % shard_count);
 
     // Regression (#855): same resolved session must stay on one FIFO worker queue.
     try std.testing.expectEqual(expected_shard, inboundDispatchShardIndex(allocator, &config, &first, worker_count));
@@ -2029,10 +1969,10 @@ test "resolveInboundRouteSessionKey falls back to configured account_id" {
     const allocator = std.testing.allocator;
     const bindings = [_]agent_routing.AgentBinding{
         .{
-            .agent_id = "onebot-agent",
+            .agent_id = "qq-agent",
             .match = .{
-                .channel = "onebot",
-                .account_id = "onebot-main",
+                .channel = "qq",
+                .account_id = "qq-main",
                 .peer = .{ .kind = .direct, .id = "12345" },
             },
         },
@@ -2043,77 +1983,40 @@ test "resolveInboundRouteSessionKey falls back to configured account_id" {
         .allocator = allocator,
         .agent_bindings = &bindings,
         .channels = .{
-            .onebot = &[_]@import("config_types.zig").OneBotConfig{.{
-                .account_id = "onebot-main",
-            }},
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "onebot",
-        .sender_id = "12345",
-        .chat_id = "12345",
-        .content = "hello",
-        .session_key = "onebot:12345",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:onebot-agent:onebot:direct:12345", routed.?);
-}
-
-test "resolveInboundRouteSessionKey routes onebot group messages by group id" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "onebot-group-agent",
-            .match = .{
-                .channel = "onebot",
-                .account_id = "onebot-main",
-                .peer = .{ .kind = .group, .id = "777" },
+            .qq = &[_]@import("config_types.zig").QQConfig{
+                .{ .account_id = "qq-main" },
             },
         },
     };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .onebot = &[_]@import("config_types.zig").OneBotConfig{.{
-                .account_id = "onebot-main",
-            }},
-        },
-    };
     const msg = bus_mod.InboundMessage{
-        .channel = "onebot",
+        .channel = "qq",
         .sender_id = "12345",
-        .chat_id = "group:777",
-        .content = "hello group",
-        .session_key = "onebot:group:777",
+        .chat_id = "c2c:12345",
+        .content = "hello",
+        .session_key = "qq:c2c:12345",
     };
 
     const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
     try std.testing.expect(routed != null);
     defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:onebot-group-agent:onebot:group:777", routed.?);
+    try std.testing.expectEqualStrings("agent:qq-agent:qq:direct:12345", routed.?);
 }
 
 test "resolveInboundRouteSessionKey prefers metadata account_id override" {
     const allocator = std.testing.allocator;
     const bindings = [_]agent_routing.AgentBinding{
         .{
-            .agent_id = "onebot-main-agent",
+            .agent_id = "qq-main-agent",
             .match = .{
-                .channel = "onebot",
+                .channel = "qq",
                 .account_id = "main",
                 .peer = .{ .kind = .direct, .id = "12345" },
             },
         },
         .{
-            .agent_id = "onebot-backup-agent",
+            .agent_id = "qq-backup-agent",
             .match = .{
-                .channel = "onebot",
+                .channel = "qq",
                 .account_id = "backup",
                 .peer = .{ .kind = .direct, .id = "12345" },
             },
@@ -2125,219 +2028,35 @@ test "resolveInboundRouteSessionKey prefers metadata account_id override" {
         .allocator = allocator,
         .agent_bindings = &bindings,
         .channels = .{
-            .onebot = &[_]@import("config_types.zig").OneBotConfig{
+            .qq = &[_]@import("config_types.zig").QQConfig{
                 .{ .account_id = "main" },
                 .{ .account_id = "backup" },
             },
         },
     };
     const msg = bus_mod.InboundMessage{
-        .channel = "onebot",
+        .channel = "qq",
         .sender_id = "12345",
-        .chat_id = "12345",
+        .chat_id = "c2c:12345",
         .content = "hello",
-        .session_key = "onebot:12345",
+        .session_key = "qq:c2c:12345",
         .metadata_json = "{\"account_id\":\"backup\"}",
     };
 
     const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
     try std.testing.expect(routed != null);
     defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:onebot-backup-agent:onebot:direct:12345", routed.?);
-}
-
-test "resolveInboundRouteSessionKey supports custom maixcam channel name" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "camera-agent",
-            .match = .{
-                .channel = "vision-cam",
-                .account_id = "cam-main",
-                .peer = .{ .kind = .direct, .id = "device-1" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .maixcam = &[_]@import("config_types.zig").MaixCamConfig{.{
-                .name = "vision-cam",
-                .account_id = "cam-main",
-            }},
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "vision-cam",
-        .sender_id = "device-1",
-        .chat_id = "device-1",
-        .content = "person detected",
-        .session_key = "vision-cam:device-1",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:camera-agent:vision-cam:direct:device-1", routed.?);
-}
-
-test "resolveInboundRouteSessionKey matches non-primary maixcam account by channel name" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "lab-camera-agent",
-            .match = .{
-                .channel = "vision-lab",
-                .account_id = "cam-lab",
-                .peer = .{ .kind = .direct, .id = "device-2" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .maixcam = &[_]@import("config_types.zig").MaixCamConfig{
-                .{ .name = "vision-main", .account_id = "cam-main" },
-                .{ .name = "vision-lab", .account_id = "cam-lab" },
-            },
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "vision-lab",
-        .sender_id = "device-2",
-        .chat_id = "device-2",
-        .content = "movement",
-        .session_key = "vision-lab:device-2",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:lab-camera-agent:vision-lab:direct:device-2", routed.?);
-}
-
-test "resolveInboundRouteSessionKey routes nostr direct messages by sender" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "nostr-dm-agent",
-            .match = .{
-                .channel = "nostr",
-                .account_id = "default",
-                .peer = .{ .kind = .direct, .id = "pubkey-42" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "nostr",
-        .sender_id = "pubkey-42",
-        .chat_id = "pubkey-42",
-        .content = "ping",
-        .session_key = "nostr:pubkey-42",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:nostr-dm-agent:nostr:direct:pubkey-42", routed.?);
-}
-
-test "resolveInboundRouteSessionKey routes discord channel messages by chat_id" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "discord-channel-agent",
-            .match = .{
-                .channel = "discord",
-                .account_id = "discord-main",
-                .peer = .{ .kind = .channel, .id = "778899" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .discord = &[_]@import("config_types.zig").DiscordConfig{
-                .{ .account_id = "discord-main", .token = "token" },
-            },
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "discord",
-        .sender_id = "user-1",
-        .chat_id = "778899",
-        .content = "hello",
-        .session_key = "discord:778899",
-        .metadata_json = "{\"guild_id\":\"guild-1\"}",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:discord-channel-agent:discord:channel:778899", routed.?);
-}
-
-test "resolveInboundRouteSessionKey routes discord direct messages by sender" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "discord-dm-agent",
-            .match = .{
-                .channel = "discord",
-                .account_id = "discord-main",
-                .peer = .{ .kind = .direct, .id = "user-42" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .discord = &[_]@import("config_types.zig").DiscordConfig{
-                .{ .account_id = "discord-main", .token = "token" },
-            },
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "discord",
-        .sender_id = "user-42",
-        .chat_id = "some-channel",
-        .content = "ping",
-        .session_key = "discord:dm:user-42",
-        .metadata_json = "{\"is_dm\":true}",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:discord-dm-agent:discord:direct:user-42", routed.?);
+    try std.testing.expectEqualStrings("agent:qq-backup-agent:qq:direct:12345", routed.?);
 }
 
 test "resolveInboundRouteSessionKey applies session dm_scope for direct messages" {
     const allocator = std.testing.allocator;
     const bindings = [_]agent_routing.AgentBinding{
         .{
-            .agent_id = "discord-dm-agent",
+            .agent_id = "qq-dm-agent",
             .match = .{
-                .channel = "discord",
-                .account_id = "discord-main",
+                .channel = "qq",
+                .account_id = "qq-main",
                 .peer = .{ .kind = .direct, .id = "user-42" },
             },
         },
@@ -2348,8 +2067,8 @@ test "resolveInboundRouteSessionKey applies session dm_scope for direct messages
         .allocator = allocator,
         .agent_bindings = &bindings,
         .channels = .{
-            .discord = &[_]@import("config_types.zig").DiscordConfig{
-                .{ .account_id = "discord-main", .token = "token" },
+            .qq = &[_]@import("config_types.zig").QQConfig{
+                .{ .account_id = "qq-main" },
             },
         },
         .session = .{
@@ -2357,18 +2076,18 @@ test "resolveInboundRouteSessionKey applies session dm_scope for direct messages
         },
     };
     const msg = bus_mod.InboundMessage{
-        .channel = "discord",
+        .channel = "qq",
         .sender_id = "user-42",
         .chat_id = "some-channel",
         .content = "ping",
-        .session_key = "discord:dm:user-42",
+        .session_key = "qq:dm:user-42",
         .metadata_json = "{\"is_dm\":true}",
     };
 
     const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
     try std.testing.expect(routed != null);
     defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:discord-dm-agent:direct:user-42", routed.?);
+    try std.testing.expectEqualStrings("agent:qq-dm-agent:direct:user-42", routed.?);
 }
 
 test "resolveInboundRouteSessionKey normalizes qq channel prefix for routed peer id" {
@@ -2408,120 +2127,6 @@ test "resolveInboundRouteSessionKey normalizes qq channel prefix for routed peer
     try std.testing.expectEqualStrings("agent:qq-channel-agent:qq:channel:998877", routed.?);
 }
 
-test "resolveInboundRouteSessionKey routes slack channel messages by chat_id" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "slack-channel-agent",
-            .match = .{
-                .channel = "slack",
-                .account_id = "sl-main",
-                .peer = .{ .kind = .channel, .id = "C12345" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .slack = &[_]@import("config_types.zig").SlackConfig{
-                .{ .account_id = "sl-main", .bot_token = "xoxb-token", .channel_id = "C12345" },
-            },
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "slack",
-        .sender_id = "U777",
-        .chat_id = "C12345",
-        .content = "hello",
-        .session_key = "slack:sl-main:channel:C12345",
-        .metadata_json = "{\"account_id\":\"sl-main\",\"is_dm\":false}",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:slack-channel-agent:slack:channel:C12345", routed.?);
-}
-
-test "resolveInboundRouteSessionKey routes threaded slack channel messages by base channel_id" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "slack-channel-agent",
-            .match = .{
-                .channel = "slack",
-                .account_id = "sl-main",
-                .peer = .{ .kind = .channel, .id = "C12345" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .slack = &[_]@import("config_types.zig").SlackConfig{
-                .{ .account_id = "sl-main", .bot_token = "xoxb-token", .channel_id = "C12345" },
-            },
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "slack",
-        .sender_id = "U777",
-        .chat_id = "C12345:1700.0",
-        .content = "threaded hello",
-        .session_key = "slack:sl-main:channel:C12345",
-        .metadata_json = "{\"account_id\":\"sl-main\",\"is_dm\":false,\"channel_id\":\"C12345\",\"message_id\":\"1700.1\",\"thread_id\":\"1700.0\"}",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:slack-channel-agent:slack:channel:C12345:thread:1700.0", routed.?);
-}
-
-test "resolveInboundRouteSessionKey routes slack direct messages by sender" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "slack-dm-agent",
-            .match = .{
-                .channel = "slack",
-                .account_id = "sl-main",
-                .peer = .{ .kind = .direct, .id = "U777" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .slack = &[_]@import("config_types.zig").SlackConfig{
-                .{ .account_id = "sl-main", .bot_token = "xoxb-token", .channel_id = "D22222" },
-            },
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "slack",
-        .sender_id = "U777",
-        .chat_id = "D22222",
-        .content = "hi dm",
-        .session_key = "slack:sl-main:direct:U777",
-        .metadata_json = "{\"account_id\":\"sl-main\",\"is_dm\":true}",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:slack-dm-agent:slack:direct:U777", routed.?);
-}
-
 test "resolveInboundRouteSessionKey routes qq dm messages by sender id" {
     const allocator = std.testing.allocator;
     const bindings = [_]agent_routing.AgentBinding{
@@ -2559,167 +2164,6 @@ test "resolveInboundRouteSessionKey routes qq dm messages by sender id" {
     try std.testing.expectEqualStrings("agent:qq-dm-agent:qq:direct:qq-user-1", routed.?);
 }
 
-test "resolveInboundRouteSessionKey routes irc channel messages by chat id" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "irc-group-agent",
-            .match = .{
-                .channel = "irc",
-                .account_id = "irc-main",
-                .peer = .{ .kind = .group, .id = "#dev" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .irc = &[_]@import("config_types.zig").IrcConfig{
-                .{ .account_id = "irc-main", .host = "irc.example.org", .nick = "bot" },
-            },
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "irc",
-        .sender_id = "alice",
-        .chat_id = "#dev",
-        .content = "hello",
-        .session_key = "irc:irc-main:group:#dev",
-        .metadata_json = "{\"account_id\":\"irc-main\",\"is_group\":true}",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:irc-group-agent:irc:group:#dev", routed.?);
-}
-
-test "resolveInboundRouteSessionKey routes irc direct messages by sender" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "irc-dm-agent",
-            .match = .{
-                .channel = "irc",
-                .account_id = "irc-main",
-                .peer = .{ .kind = .direct, .id = "alice" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .irc = &[_]@import("config_types.zig").IrcConfig{
-                .{ .account_id = "irc-main", .host = "irc.example.org", .nick = "bot" },
-            },
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "irc",
-        .sender_id = "alice",
-        .chat_id = "alice",
-        .content = "hello dm",
-        .session_key = "irc:irc-main:direct:alice",
-        .metadata_json = "{\"account_id\":\"irc-main\",\"is_dm\":true}",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:irc-dm-agent:irc:direct:alice", routed.?);
-}
-
-test "resolveInboundRouteSessionKey routes mattermost by channel id and team" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "mm-group-agent",
-            .match = .{
-                .channel = "mattermost",
-                .account_id = "mm-main",
-                .team_id = "team-1",
-                .peer = .{ .kind = .group, .id = "chan-g1" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .mattermost = &[_]@import("config_types.zig").MattermostConfig{
-                .{
-                    .account_id = "mm-main",
-                    .bot_token = "token",
-                    .base_url = "https://chat.example.com",
-                },
-            },
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "mattermost",
-        .sender_id = "user-42",
-        .chat_id = "channel:chan-g1",
-        .content = "hello",
-        .session_key = "mattermost:mm-main:group:chan-g1",
-        .metadata_json = "{\"account_id\":\"mm-main\",\"is_group\":true,\"channel_id\":\"chan-g1\",\"team_id\":\"team-1\"}",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:mm-group-agent:mattermost:group:chan-g1", routed.?);
-}
-
-test "resolveInboundRouteSessionKey appends mattermost thread suffix" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "mm-thread-agent",
-            .match = .{
-                .channel = "mattermost",
-                .account_id = "mm-main",
-                .peer = .{ .kind = .channel, .id = "chan-c1" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-        .channels = .{
-            .mattermost = &[_]@import("config_types.zig").MattermostConfig{
-                .{
-                    .account_id = "mm-main",
-                    .bot_token = "token",
-                    .base_url = "https://chat.example.com",
-                },
-            },
-        },
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "mattermost",
-        .sender_id = "user-11",
-        .chat_id = "channel:chan-c1:thread:root-99",
-        .content = "threaded",
-        .session_key = "mattermost:mm-main:channel:chan-c1:thread:root-99",
-        .metadata_json = "{\"account_id\":\"mm-main\",\"channel_id\":\"chan-c1\",\"thread_id\":\"root-99\"}",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:mm-thread-agent:mattermost:channel:chan-c1:thread:root-99", routed.?);
-}
-
 test "resolveInboundRouteSessionKey supports standardized peer metadata for unknown channel" {
     const allocator = std.testing.allocator;
     const bindings = [_]agent_routing.AgentBinding{
@@ -2751,47 +2195,6 @@ test "resolveInboundRouteSessionKey supports standardized peer metadata for unkn
     try std.testing.expect(routed != null);
     defer allocator.free(routed.?);
     try std.testing.expectEqualStrings("agent:custom-agent:custom:direct:user-7", routed.?);
-}
-
-test "resolveInboundRouteSessionKey uses telegram thread metadata for topic routing" {
-    const allocator = std.testing.allocator;
-    const bindings = [_]agent_routing.AgentBinding{
-        .{
-            .agent_id = "tg-topic-agent",
-            .match = .{
-                .channel = "telegram",
-                .account_id = "main",
-                .peer = .{ .kind = .group, .id = "-100123:thread:42" },
-            },
-        },
-        .{
-            .agent_id = "tg-group-agent",
-            .match = .{
-                .channel = "telegram",
-                .account_id = "main",
-                .peer = .{ .kind = .group, .id = "-100123" },
-            },
-        },
-    };
-    const config = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = allocator,
-        .agent_bindings = &bindings,
-    };
-    const msg = bus_mod.InboundMessage{
-        .channel = "telegram",
-        .sender_id = "user-1",
-        .chat_id = "-100123#topic:42",
-        .content = "hello",
-        .session_key = "telegram:-100123#topic:42",
-        .metadata_json = "{\"account_id\":\"main\",\"peer_kind\":\"group\",\"peer_id\":\"-100123\",\"thread_id\":\"42\"}",
-    };
-
-    const routed = resolveInboundRouteSessionKey(allocator, &config, &msg);
-    try std.testing.expect(routed != null);
-    defer allocator.free(routed.?);
-    try std.testing.expectEqualStrings("agent:tg-topic-agent:telegram:group:-100123:thread:42", routed.?);
 }
 
 test "parseInboundMetadata extracts message_id and thread_id" {
@@ -2856,23 +2259,23 @@ test "buildInboundConversationContext preserves discord identity metadata" {
     try std.testing.expect(context.is_group.?);
 }
 
-test "buildInboundConversationContext keeps discord DM routing peer separate from delivery target" {
+test "buildInboundConversationContext keeps qq DM routing peer separate from delivery target" {
     const msg = bus_mod.InboundMessage{
-        .channel = "discord",
+        .channel = "qq",
         .sender_id = "user-42",
         .chat_id = "dm-778899",
         .content = "hello",
-        .session_key = "discord:discord-main:direct:user-42",
+        .session_key = "qq:qq-main:direct:user-42",
     };
     const context = buildInboundConversationContext(&msg, .{
-        .account_id = "discord-main",
+        .account_id = "qq-main",
         .is_dm = true,
     }) orelse return error.TestUnexpectedResult;
 
-    try std.testing.expectEqualStrings("discord", context.channel.?);
+    try std.testing.expectEqualStrings("qq", context.channel.?);
     try std.testing.expectEqualStrings("user-42", context.sender_id.?);
     try std.testing.expectEqualStrings("dm-778899", context.delivery_chat_id.?);
-    // Regression: Discord DM sessions are keyed by sender ID, not the DM channel ID.
+    // Regression: QQ DM sessions are keyed by sender ID, not the DM chat ID.
     try std.testing.expectEqualStrings("user-42", context.peer_id.?);
     try std.testing.expect(!context.is_group.?);
     try std.testing.expect(context.group_id == null);
@@ -2933,6 +2336,12 @@ test "buildInboundConversationContext uses standardized peer metadata for extern
     try std.testing.expectEqualStrings("120363-room", context.peer_id.?);
     try std.testing.expectEqualStrings("120363-room", context.group_id.?);
     try std.testing.expect(context.is_group.?);
+}
+
+test "shouldSuppressGroupReply suppresses only group replies with marker" {
+    try std.testing.expect(shouldSuppressGroupReply(true, "ok [NO_REPLY]"));
+    try std.testing.expect(!shouldSuppressGroupReply(false, "ok [NO_REPLY]"));
+    try std.testing.expect(!shouldSuppressGroupReply(true, "ok"));
 }
 
 test "makeAssistantReplyOutbound preserves plain replies without choices" {
@@ -3043,24 +2452,6 @@ test "nextOutboundDraftId stays unique across concurrent callers" {
     }
 }
 
-test "resolveSlackStatusTarget prefers thread_id then falls back to message_id" {
-    const with_thread = resolveSlackStatusTarget(.{
-        .channel_id = "C123",
-        .message_id = "1700.1",
-        .thread_id = "1700.0",
-    }, "C123");
-    try std.testing.expect(with_thread != null);
-    try std.testing.expectEqualStrings("C123", with_thread.?.channel_id);
-    try std.testing.expectEqualStrings("1700.0", with_thread.?.thread_ts);
-
-    const with_message_only = resolveSlackStatusTarget(.{
-        .channel_id = "C123",
-        .message_id = "1700.1",
-    }, "C123");
-    try std.testing.expect(with_message_only != null);
-    try std.testing.expectEqualStrings("1700.1", with_message_only.?.thread_ts);
-}
-
 test "buildInboundMessageRef uses inbound chat target and metadata message id" {
     const msg = bus_mod.InboundMessage{
         .channel = "external",
@@ -3115,19 +2506,18 @@ test "markInboundMessageRead dispatches through channel vtable" {
     try std.testing.expectEqualStrings("msg-42", mock.message_id.?);
 }
 
-test "hasSupervisedChannels true for nostr" {
+test "hasSupervisedChannels true for qq" {
     const config_types = @import("config_types.zig");
     var config = Config{
         .workspace_dir = "/tmp",
         .config_path = "/tmp/config.json",
         .allocator = std.testing.allocator,
     };
-    var ns_cfg = config_types.NostrConfig{
-        .private_key = "enc2:abc",
-        .owner_pubkey = "a" ** 64,
+    const qq_accounts = [_]config_types.QQConfig{
+        .{ .account_id = "main", .app_id = "appid", .app_secret = "appsecret" },
     };
-    config.channels.nostr = &ns_cfg;
-    try std.testing.expect(hasSupervisedChannels(&config));
+    config.channels.qq = &qq_accounts;
+    try std.testing.expectEqual(channel_catalog.isBuildEnabled(.qq), hasSupervisedChannels(&config));
 }
 
 test "stateFilePath derives from config_path" {
@@ -3254,27 +2644,27 @@ test "heartbeatDeliveryConfig enriches routing" {
         .allocator = std.testing.allocator,
         .heartbeat = .{
             .delivery_mode = "always",
-            .delivery_channel = "telegram",
+            .delivery_channel = "qq",
             .delivery_account_id = "backup",
-            .delivery_to = "-100123:thread:77",
-            .delivery_thread_id = "77",
+            .delivery_to = "group:777",
+            .delivery_peer_kind = "group",
             .delivery_best_effort = false,
         },
     };
 
     const delivery = heartbeatDeliveryConfig(&config) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(cron.DeliveryMode.always, delivery.mode);
-    try std.testing.expectEqualStrings("telegram", delivery.channel.?);
+    try std.testing.expectEqualStrings("qq", delivery.channel.?);
     try std.testing.expectEqualStrings("backup", delivery.account_id.?);
-    try std.testing.expectEqualStrings("-100123:thread:77", delivery.to.?);
+    try std.testing.expectEqualStrings("group:777", delivery.to.?);
     try std.testing.expectEqual(agent_routing.ChatType.group, delivery.peer_kind.?);
-    try std.testing.expectEqualStrings("-100123", delivery.peer_id.?);
-    try std.testing.expectEqualStrings("77", delivery.thread_id.?);
+    try std.testing.expectEqualStrings("group:777", delivery.peer_id.?);
+    try std.testing.expect(delivery.thread_id == null);
     try std.testing.expect(!delivery.best_effort);
 
     // Regression: scheduled heartbeat agents must not be attributed to the CLI.
     const options = heartbeatAgentRunOptions(delivery);
-    try std.testing.expectEqualStrings("telegram", options.origin_channel.?);
+    try std.testing.expectEqualStrings("qq", options.origin_channel.?);
     try std.testing.expectEqualStrings("backup", options.origin_account_id.?);
 }
 
@@ -3373,11 +2763,11 @@ test "resolveInboundMainSessionKeyWithMetadata routes cron callbacks to canonica
     const allocator = std.testing.allocator;
     const bindings = [_]agent_routing.AgentBinding{
         .{
-            .agent_id = "tg-ops",
+            .agent_id = "qq-ops",
             .match = .{
-                .channel = "telegram",
+                .channel = "qq",
                 .account_id = "backup",
-                .peer = .{ .kind = .group, .id = "-100123:thread:77" },
+                .peer = .{ .kind = .group, .id = "777" },
             },
         },
     };
@@ -3387,32 +2777,32 @@ test "resolveInboundMainSessionKeyWithMetadata routes cron callbacks to canonica
         .allocator = allocator,
         .agent_bindings = &bindings,
         .channels = .{
-            .telegram = &[_]@import("config_types.zig").TelegramConfig{
-                .{ .account_id = "backup", .bot_token = "token" },
+            .qq = &[_]@import("config_types.zig").QQConfig{
+                .{ .account_id = "backup" },
             },
         },
     };
     const msg = bus_mod.InboundMessage{
-        .channel = "telegram",
+        .channel = "qq",
         .sender_id = "system:cron",
-        .chat_id = "chat-42",
+        .chat_id = "group:777:msg-1",
         .content = "done",
-        .session_key = "telegram:backup:chat-42",
-        .metadata_json = "{\"account_id\":\"backup\",\"peer_kind\":\"group\",\"peer_id\":\"-100123\",\"thread_id\":\"77\"}",
+        .session_key = "qq:backup:group:777",
+        .metadata_json = "{\"account_id\":\"backup\",\"peer_kind\":\"group\",\"peer_id\":\"777\",\"thread_id\":\"77\"}",
     };
     var parsed_meta = parseInboundMetadata(allocator, msg.metadata_json);
     defer parsed_meta.deinit();
 
     const session_key = resolveInboundMainSessionKeyWithMetadata(allocator, &config, &msg, parsed_meta.fields) orelse return error.TestUnexpectedResult;
     defer allocator.free(session_key);
-    try std.testing.expectEqualStrings("agent:tg-ops:main", session_key);
+    try std.testing.expectEqualStrings("agent:qq-ops:main", session_key);
 
     const other = bus_mod.InboundMessage{
-        .channel = "telegram",
+        .channel = "qq",
         .sender_id = "user-7",
-        .chat_id = "chat-42",
+        .chat_id = "group:777:msg-2",
         .content = "hello",
-        .session_key = "telegram:chat-42",
+        .session_key = "qq:group:777",
     };
     try std.testing.expect(resolveInboundMainSessionKeyWithMetadata(allocator, &config, &other, .{}) == null);
 }
@@ -3422,7 +2812,7 @@ test "channelSupervisorThread respects shutdown" {
     shutdown_requested.store(true, .release);
     defer shutdown_requested.store(false, .release);
 
-    // Config with no telegram → supervisor goes straight to idle loop → exits on shutdown
+    // Config with no channels → supervisor goes straight to idle loop → exits on shutdown
     const config = Config{
         .workspace_dir = "/tmp",
         .config_path = "/tmp/config.json",

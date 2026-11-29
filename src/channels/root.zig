@@ -279,59 +279,7 @@ pub const Channel = struct {
 // Channel Sub-modules
 // ════════════════════════════════════════════════════════════════════════════
 
-pub const cli = @import("cli.zig");
-pub const telegram = @import("telegram.zig");
-pub const discord = @import("discord.zig");
-pub const slack = @import("slack.zig");
-pub const whatsapp = @import("whatsapp.zig");
-pub const teams = @import("teams.zig");
-pub const matrix = @import("matrix.zig");
-pub const mattermost = @import("mattermost.zig");
-pub const irc = @import("irc.zig");
-pub const imessage = @import("imessage.zig");
-pub const email = @import("email.zig");
-pub const lark = @import("lark.zig");
-pub const dingtalk = @import("dingtalk.zig");
-pub const wechat = @import("wechat.zig");
-pub const wecom = @import("wecom.zig");
-pub const weixin = @import("weixin.zig");
-pub const nostr = @import("nostr.zig");
-pub const line = @import("line.zig");
-pub const onebot = @import("onebot.zig");
 pub const qq = @import("qq.zig");
-pub const maixcam = @import("maixcam.zig");
-pub const signal = @import("signal.zig");
-pub const external = @import("external.zig");
-pub const web = if (@import("build_options").enable_channel_web)
-    @import("web.zig")
-else
-    struct {
-        pub const WebChannel = struct {
-            pub fn initFromConfig(_: @import("std").mem.Allocator, _: anytype) @This() {
-                return .{};
-            }
-            pub fn channel(_: *@This()) Channel {
-                unreachable;
-            }
-            pub fn setBus(_: *@This(), _: anytype) void {}
-        };
-    };
-pub const max = if (@import("build_options").enable_channel_max)
-    @import("max.zig")
-else
-    struct {
-        pub const MaxChannel = struct {
-            pub fn initFromConfig(_: @import("std").mem.Allocator, _: anytype) @This() {
-                return .{};
-            }
-            pub fn channel(_: *@This()) Channel {
-                unreachable;
-            }
-            pub fn setBus(_: *@This(), _: anytype) void {}
-        };
-
-        pub fn setInteractiveOwnerContext(_: ?[]const u8) void {}
-    };
 pub const dispatch = @import("dispatch.zig");
 
 // ════════════════════════════════════════════════════════════════════════════

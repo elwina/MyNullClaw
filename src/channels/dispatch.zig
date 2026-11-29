@@ -599,7 +599,7 @@ test "channel registry register and find" {
     var reg = ChannelRegistry.init(allocator);
     defer reg.deinit();
 
-    var cli_ch = @import("cli.zig").CliChannel.init(allocator);
+    var cli_ch = MockChannel{ .name_str = "cli" };
     try reg.register(cli_ch.channel());
 
     try std.testing.expectEqual(@as(usize, 1), reg.count());
@@ -612,7 +612,7 @@ test "channel registry health check all" {
     var reg = ChannelRegistry.init(allocator);
     defer reg.deinit();
 
-    var cli_ch = @import("cli.zig").CliChannel.init(allocator);
+    var cli_ch = MockChannel{ .name_str = "cli" };
     try reg.register(cli_ch.channel());
 
     const report = reg.healthCheckAll();
@@ -626,7 +626,7 @@ test "channel registry channel names" {
     var reg = ChannelRegistry.init(allocator);
     defer reg.deinit();
 
-    var cli_ch = @import("cli.zig").CliChannel.init(allocator);
+    var cli_ch = MockChannel{ .name_str = "cli" };
     try reg.register(cli_ch.channel());
 
     const names = try reg.channelNames(allocator);

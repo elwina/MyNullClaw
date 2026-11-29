@@ -70,7 +70,7 @@ fn applyChannelKey(webhook_selected: *bool, channel_key: []const u8) void {
     if (!channel_catalog.isBuildEnabled(meta.id)) return;
     switch (meta.id) {
         .webhook => webhook_selected.* = true,
-        .cli, .web => {}, // Always enabled by default, no config needed.
+        .cli => {}, // Always enabled by default, no config needed.
         else => {}, // Other channels need manual config; silently skip.
     }
 }
@@ -145,7 +145,6 @@ fn initConfigWithCustomHome(backing_allocator: std.mem.Allocator, home_dir: []co
     cfg.config_path = config_path;
     cfg.workspace_dir = workspace_dir;
     cfg.workspace_dir_override = workspace_dir;
-    try cfg.backfillRuntimeDerivedFields();
     cfg.syncFlatFields();
 
     return cfg;
@@ -590,8 +589,8 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !void {
 
     // Apply channels from raw JSON payload.
     // Supports:
-    // - legacy CSV string: "channels": "cli,web,webhook"
-    // - wizard object map: "channels": {"telegram": {"default": {...}}}
+    // - legacy CSV string: "channels": "cli,webhook"
+    // - wizard object map: "channels": {"qq": {"default": {...}}}
     if (raw_parsed) |rp| {
         if (rp.value == .object) {
             if (rp.value.object.get("channels")) |channels_val| {
@@ -613,8 +612,6 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) !void {
     if (cfg.default_model == null) {
         cfg.default_model = try cfg.allocator.dupe(u8, onboard.defaultModelForProvider(cfg.default_provider));
     }
-
-    try cfg.backfillRuntimeDerivedFields();
 
     // Sync flat convenience fields
     cfg.syncFlatFields();
@@ -693,7 +690,7 @@ test "applyChannelsFromString enables webhook from csv" {
         .allocator = std.testing.allocator,
     };
 
-    applyChannelsFromString(&cfg, "cli,webhook,web");
+    applyChannelsFromString(&cfg, "cli,webhook");
     try std.testing.expect(cfg.channels.webhook != null);
     try std.testing.expectEqual(@as(u16, 3000), cfg.channels.webhook.?.port);
 }
@@ -706,11 +703,11 @@ test "applyChannelsFromString ignores unknown channels" {
     };
 
     // Unknown channels are silently skipped (future-proofing).
-    applyChannelsFromString(&cfg, "cli,web,future-channel,telegram");
+    applyChannelsFromString(&cfg, "cli,future-channel,telegram");
     try std.testing.expect(cfg.channels.webhook == null);
 }
 
-test "applyChannelsFromObject maps wizard telegram account and dotted keys" {
+test "applyChannelsFromObject maps wizard qq account" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
@@ -724,11 +721,12 @@ test "applyChannelsFromObject maps wizard telegram account and dotted keys" {
     const payload =
         \\{
         \\  "channels": {
-        \\    "telegram": {
+        \\    "qq": {
         \\      "default": {
-        \\        "bot_token": "123:ABC",
-        \\        "interactive.enabled": true,
-        \\        "interactive.ttl_secs": 42
+        \\        "app_id": "appid",
+        \\        "app_secret": "appsecret",
+        \\        "bot_token": "bottoken",
+        \\        "receive_mode": "websocket"
         \\      }
         \\    }
         \\  }
@@ -738,11 +736,11 @@ test "applyChannelsFromObject maps wizard telegram account and dotted keys" {
     defer parsed.deinit();
 
     try applyChannelsFromObject(&cfg, parsed.value.object.get("channels").?.object);
-    try std.testing.expectEqual(@as(usize, 1), cfg.channels.telegram.len);
-    try std.testing.expectEqualStrings("default", cfg.channels.telegram[0].account_id);
-    try std.testing.expectEqualStrings("123:ABC", cfg.channels.telegram[0].bot_token);
-    try std.testing.expect(cfg.channels.telegram[0].interactive.enabled);
-    try std.testing.expectEqual(@as(u64, 42), cfg.channels.telegram[0].interactive.ttl_secs);
+    try std.testing.expectEqual(@as(usize, 1), cfg.channels.qq.len);
+    try std.testing.expectEqualStrings("default", cfg.channels.qq[0].account_id);
+    try std.testing.expectEqualStrings("appid", cfg.channels.qq[0].app_id);
+    try std.testing.expectEqualStrings("bottoken", cfg.channels.qq[0].bot_token);
+    try std.testing.expectEqual(config_mod.QQReceiveMode.websocket, cfg.channels.qq[0].receive_mode);
 }
 
 test "applyChannelsFromObject maps single-account webhook channel" {

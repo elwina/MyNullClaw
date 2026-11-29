@@ -498,9 +498,9 @@ test "buildSummaryText includes availability sections" {
     try std.testing.expect(std.mem.indexOf(u8, summary, "Available in this runtime") != null);
     try std.testing.expect(std.mem.indexOf(u8, summary, "channels:\n    key          status\n") != null);
     try std.testing.expect(std.mem.indexOf(u8, summary, "    webhook") != null);
-    const dingtalk_idx = std.mem.indexOf(u8, summary, "    dingtalk") orelse unreachable;
-    const discord_idx = std.mem.indexOf(u8, summary, "    discord") orelse unreachable;
-    try std.testing.expect(dingtalk_idx < discord_idx);
+    const cli_idx = std.mem.indexOf(u8, summary, "    cli") orelse unreachable;
+    const qq_idx = std.mem.indexOf(u8, summary, "    qq") orelse unreachable;
+    try std.testing.expect(cli_idx < qq_idx);
     try std.testing.expect(std.mem.indexOfScalar(u8, summary, '\x1b') == null);
     try std.testing.expect(std.mem.indexOf(u8, summary, "Not available in this runtime") != null);
 }

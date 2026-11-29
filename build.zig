@@ -71,54 +71,10 @@ fn verifyVendoredSqliteHashes(b: *std.Build) !void {
 }
 
 const ChannelSelection = struct {
-    enable_channel_cli: bool = false,
-    enable_channel_telegram: bool = false,
-    enable_channel_discord: bool = false,
-    enable_channel_slack: bool = false,
-    enable_channel_whatsapp: bool = false,
-    enable_channel_teams: bool = false,
-    enable_channel_matrix: bool = false,
-    enable_channel_mattermost: bool = false,
-    enable_channel_irc: bool = false,
-    enable_channel_imessage: bool = false,
-    enable_channel_email: bool = false,
-    enable_channel_lark: bool = false,
-    enable_channel_dingtalk: bool = false,
-    enable_channel_wechat: bool = false,
-    enable_channel_wecom: bool = false,
-    enable_channel_line: bool = false,
-    enable_channel_onebot: bool = false,
     enable_channel_qq: bool = false,
-    enable_channel_maixcam: bool = false,
-    enable_channel_signal: bool = false,
-    enable_channel_nostr: bool = false,
-    enable_channel_web: bool = false,
-    enable_channel_max: bool = false,
 
     fn enableAll(self: *ChannelSelection) void {
-        self.enable_channel_cli = true;
-        self.enable_channel_telegram = true;
-        self.enable_channel_discord = true;
-        self.enable_channel_slack = true;
-        self.enable_channel_whatsapp = true;
-        self.enable_channel_teams = true;
-        self.enable_channel_matrix = true;
-        self.enable_channel_mattermost = true;
-        self.enable_channel_irc = true;
-        self.enable_channel_imessage = true;
-        self.enable_channel_email = true;
-        self.enable_channel_lark = true;
-        self.enable_channel_dingtalk = true;
-        self.enable_channel_wechat = true;
-        self.enable_channel_wecom = true;
-        self.enable_channel_line = true;
-        self.enable_channel_onebot = true;
         self.enable_channel_qq = true;
-        self.enable_channel_maixcam = true;
-        self.enable_channel_signal = true;
-        self.enable_channel_nostr = true;
-        self.enable_channel_web = true;
-        self.enable_channel_max = true;
     }
 };
 
@@ -132,7 +88,7 @@ fn parseChannelsOption(raw: []const u8) !ChannelSelection {
     var selection = ChannelSelection{};
     const trimmed = std.mem.trim(u8, raw, " \t\r\n");
     if (trimmed.len == 0) {
-        std.log.err("empty -Dchannels list; use e.g. -Dchannels=all or -Dchannels=telegram,slack", .{});
+        std.log.err("empty -Dchannels list; use -Dchannels=all or -Dchannels=qq", .{});
         return error.InvalidChannelsOption;
     }
 
@@ -152,52 +108,8 @@ fn parseChannelsOption(raw: []const u8) !ChannelSelection {
         } else if (std.mem.eql(u8, token, "none")) {
             saw_none = true;
             selection = .{};
-        } else if (std.mem.eql(u8, token, "cli")) {
-            selection.enable_channel_cli = true;
-        } else if (std.mem.eql(u8, token, "telegram")) {
-            selection.enable_channel_telegram = true;
-        } else if (std.mem.eql(u8, token, "discord")) {
-            selection.enable_channel_discord = true;
-        } else if (std.mem.eql(u8, token, "slack")) {
-            selection.enable_channel_slack = true;
-        } else if (std.mem.eql(u8, token, "whatsapp")) {
-            selection.enable_channel_whatsapp = true;
-        } else if (std.mem.eql(u8, token, "teams")) {
-            selection.enable_channel_teams = true;
-        } else if (std.mem.eql(u8, token, "matrix")) {
-            selection.enable_channel_matrix = true;
-        } else if (std.mem.eql(u8, token, "mattermost")) {
-            selection.enable_channel_mattermost = true;
-        } else if (std.mem.eql(u8, token, "irc")) {
-            selection.enable_channel_irc = true;
-        } else if (std.mem.eql(u8, token, "imessage")) {
-            selection.enable_channel_imessage = true;
-        } else if (std.mem.eql(u8, token, "email")) {
-            selection.enable_channel_email = true;
-        } else if (std.mem.eql(u8, token, "lark")) {
-            selection.enable_channel_lark = true;
-        } else if (std.mem.eql(u8, token, "dingtalk")) {
-            selection.enable_channel_dingtalk = true;
-        } else if (std.mem.eql(u8, token, "wechat") or std.mem.eql(u8, token, "weixin")) {
-            selection.enable_channel_wechat = true;
-        } else if (std.mem.eql(u8, token, "wecom")) {
-            selection.enable_channel_wecom = true;
-        } else if (std.mem.eql(u8, token, "line")) {
-            selection.enable_channel_line = true;
-        } else if (std.mem.eql(u8, token, "onebot")) {
-            selection.enable_channel_onebot = true;
         } else if (std.mem.eql(u8, token, "qq")) {
             selection.enable_channel_qq = true;
-        } else if (std.mem.eql(u8, token, "maixcam")) {
-            selection.enable_channel_maixcam = true;
-        } else if (std.mem.eql(u8, token, "signal")) {
-            selection.enable_channel_signal = true;
-        } else if (std.mem.eql(u8, token, "nostr")) {
-            selection.enable_channel_nostr = true;
-        } else if (std.mem.eql(u8, token, "web")) {
-            selection.enable_channel_web = true;
-        } else if (std.mem.eql(u8, token, "max")) {
-            selection.enable_channel_max = true;
         } else {
             std.log.err("unknown channel '{s}' in -Dchannels list", .{token});
             return error.InvalidChannelsOption;
@@ -205,7 +117,7 @@ fn parseChannelsOption(raw: []const u8) !ChannelSelection {
     }
 
     if (!saw_token) {
-        std.log.err("empty -Dchannels list; use e.g. -Dchannels=all or -Dchannels=telegram,slack", .{});
+        std.log.err("empty -Dchannels list; use -Dchannels=all or -Dchannels=qq", .{});
         return error.InvalidChannelsOption;
     }
     if (saw_all and saw_none) {
@@ -385,7 +297,7 @@ pub fn build(b: *std.Build) void {
     const channels_raw = b.option(
         []const u8,
         "channels",
-        "Channels list. Tokens: all|none|cli|telegram|discord|slack|whatsapp|matrix|mattermost|irc|imessage|email|lark|dingtalk|wechat|weixin|wecom|line|onebot|qq|maixcam|signal|nostr|web|max (default: all)",
+        "Channels list. Tokens: all|none|qq (default: all)",
     );
     const channels = if (channels_raw) |raw| blk: {
         const parsed = parseChannelsOption(raw) catch {
@@ -418,29 +330,7 @@ pub fn build(b: *std.Build) void {
     const enable_postgres = engines.enable_postgres;
     const enable_memory_clickhouse = engines.enable_memory_clickhouse;
     const enable_memory_kg = engines.enable_memory_kg;
-    const enable_channel_cli = channels.enable_channel_cli;
-    const enable_channel_telegram = channels.enable_channel_telegram;
-    const enable_channel_discord = channels.enable_channel_discord;
-    const enable_channel_slack = channels.enable_channel_slack;
-    const enable_channel_whatsapp = channels.enable_channel_whatsapp;
-    const enable_channel_teams = channels.enable_channel_teams;
-    const enable_channel_matrix = channels.enable_channel_matrix;
-    const enable_channel_mattermost = channels.enable_channel_mattermost;
-    const enable_channel_irc = channels.enable_channel_irc;
-    const enable_channel_imessage = channels.enable_channel_imessage;
-    const enable_channel_email = channels.enable_channel_email;
-    const enable_channel_lark = channels.enable_channel_lark;
-    const enable_channel_dingtalk = channels.enable_channel_dingtalk;
-    const enable_channel_wechat = channels.enable_channel_wechat;
-    const enable_channel_wecom = channels.enable_channel_wecom;
-    const enable_channel_line = channels.enable_channel_line;
-    const enable_channel_onebot = channels.enable_channel_onebot;
     const enable_channel_qq = channels.enable_channel_qq;
-    const enable_channel_maixcam = channels.enable_channel_maixcam;
-    const enable_channel_signal = channels.enable_channel_signal;
-    const enable_channel_nostr = channels.enable_channel_nostr;
-    const enable_channel_web = channels.enable_channel_web;
-    const enable_channel_max = channels.enable_channel_max;
 
     if (target.result.abi == .android) {
         ensureAndroidBuildEnvironment(b);
@@ -481,29 +371,7 @@ pub fn build(b: *std.Build) void {
     build_options.addOption(bool, "enable_memory_lancedb", effective_enable_memory_lancedb);
     build_options.addOption(bool, "enable_memory_clickhouse", enable_memory_clickhouse);
     build_options.addOption(bool, "enable_memory_kg", enable_memory_kg);
-    build_options.addOption(bool, "enable_channel_cli", enable_channel_cli);
-    build_options.addOption(bool, "enable_channel_telegram", enable_channel_telegram);
-    build_options.addOption(bool, "enable_channel_discord", enable_channel_discord);
-    build_options.addOption(bool, "enable_channel_slack", enable_channel_slack);
-    build_options.addOption(bool, "enable_channel_whatsapp", enable_channel_whatsapp);
-    build_options.addOption(bool, "enable_channel_teams", enable_channel_teams);
-    build_options.addOption(bool, "enable_channel_matrix", enable_channel_matrix);
-    build_options.addOption(bool, "enable_channel_mattermost", enable_channel_mattermost);
-    build_options.addOption(bool, "enable_channel_irc", enable_channel_irc);
-    build_options.addOption(bool, "enable_channel_imessage", enable_channel_imessage);
-    build_options.addOption(bool, "enable_channel_email", enable_channel_email);
-    build_options.addOption(bool, "enable_channel_lark", enable_channel_lark);
-    build_options.addOption(bool, "enable_channel_dingtalk", enable_channel_dingtalk);
-    build_options.addOption(bool, "enable_channel_wechat", enable_channel_wechat);
-    build_options.addOption(bool, "enable_channel_wecom", enable_channel_wecom);
-    build_options.addOption(bool, "enable_channel_line", enable_channel_line);
-    build_options.addOption(bool, "enable_channel_onebot", enable_channel_onebot);
     build_options.addOption(bool, "enable_channel_qq", enable_channel_qq);
-    build_options.addOption(bool, "enable_channel_maixcam", enable_channel_maixcam);
-    build_options.addOption(bool, "enable_channel_signal", enable_channel_signal);
-    build_options.addOption(bool, "enable_channel_nostr", enable_channel_nostr);
-    build_options.addOption(bool, "enable_channel_web", enable_channel_web);
-    build_options.addOption(bool, "enable_channel_max", enable_channel_max);
     build_options.addOption(bool, "enable_embedded_wasm3", enable_embedded_wasm3);
     const build_options_module = build_options.createModule();
     const compat_module = b.createModule(.{
@@ -529,14 +397,6 @@ pub fn build(b: *std.Build) void {
         }
         if (target.result.os.tag == .windows) {
             module.linkSystemLibrary("ws2_32", .{});
-        }
-        if (enable_channel_web) {
-            const ws_dep = b.dependency("websocket", .{
-                .target = target,
-                .optimize = optimize,
-            });
-            ws_dep.module("websocket").addImport("compat", compat_module);
-            module.addImport("websocket", ws_dep.module("websocket"));
         }
         if (enable_embedded_wasm3) {
             addEmbeddedWasm3(module, b, target, optimize);
@@ -634,10 +494,12 @@ pub fn build(b: *std.Build) void {
     }
 }
 
-test "parse channels option accepts weixin alias" {
-    // Regression: `-Dchannels=weixin` must enable the shared WeChat build flag.
-    const parsed = try parseChannelsOption("weixin");
+test "parse channels option accepts qq" {
+    const parsed = try parseChannelsOption("qq");
+    try std.testing.expect(parsed.enable_channel_qq);
 
-    try std.testing.expect(parsed.enable_channel_wechat);
-    try std.testing.expect(!parsed.enable_channel_wecom);
+    const none = try parseChannelsOption("none");
+    try std.testing.expect(!none.enable_channel_qq);
+
+    try std.testing.expectError(error.InvalidChannelsOption, parseChannelsOption("telegram"));
 }

@@ -1,99 +1,19 @@
+//! REPL command history persistence and quit-command detection.
+//! Extracted from the former CLI channel so the agent REPL keeps its history.
+
 const std = @import("std");
 const std_compat = @import("compat");
-const fs_compat = @import("../fs_compat.zig");
-const platform = @import("../platform.zig");
-const root = @import("root.zig");
+const fs_compat = @import("fs_compat.zig");
+const platform = @import("platform.zig");
 
-/// CLI channel — reads from stdin, writes to stdout.
-/// Simplest channel implementation; used for local interactive testing.
-pub const CliChannel = struct {
-    allocator: std.mem.Allocator,
-    running: bool,
-
-    pub fn init(allocator: std.mem.Allocator) CliChannel {
-        return .{ .allocator = allocator, .running = false };
-    }
-
-    pub fn channelName(_: *CliChannel) []const u8 {
-        return "cli";
-    }
-
-    pub fn sendMessage(_: *CliChannel, _: []const u8, message: []const u8) !void {
-        var out_buf: [4096]u8 = undefined;
-        var bw = std_compat.fs.File.stdout().writer(&out_buf);
-        const w = &bw.interface;
-        try w.print("{s}\n", .{message});
-        try w.flush();
-    }
-
-    pub fn readLine(_: *CliChannel, buf: []u8) !?[]const u8 {
-        const stdin = std_compat.fs.File.stdin();
-        var pos: usize = 0;
-        while (pos < buf.len) {
-            const n = stdin.read(buf[pos .. pos + 1]) catch return null;
-            if (n == 0) return null; // EOF
-            if (buf[pos] == '\n') break;
-            pos += 1;
-        }
-        return buf[0..pos];
-    }
-
-    pub fn isQuitCommand(line: []const u8) bool {
-        const trimmed = std.mem.trim(u8, line, " \t\r\n");
-        return std.mem.eql(u8, trimmed, "exit") or
-            std.mem.eql(u8, trimmed, "quit") or
-            std.mem.eql(u8, trimmed, ":q") or
-            std.mem.eql(u8, trimmed, "/quit") or
-            std.mem.eql(u8, trimmed, "/exit");
-    }
-
-    pub fn healthCheck(_: *CliChannel) bool {
-        return true; // CLI is always available
-    }
-
-    // ── Channel vtable ──────────────────────────────────────────────
-
-    fn vtableStart(ptr: *anyopaque) anyerror!void {
-        const self: *CliChannel = @ptrCast(@alignCast(ptr));
-        self.running = true;
-    }
-
-    fn vtableStop(ptr: *anyopaque) void {
-        const self: *CliChannel = @ptrCast(@alignCast(ptr));
-        self.running = false;
-    }
-
-    fn vtableSend(ptr: *anyopaque, target: []const u8, message: []const u8, _: []const []const u8) anyerror!void {
-        const self: *CliChannel = @ptrCast(@alignCast(ptr));
-        return self.sendMessage(target, message);
-    }
-
-    fn vtableName(ptr: *anyopaque) []const u8 {
-        const self: *CliChannel = @ptrCast(@alignCast(ptr));
-        return self.channelName();
-    }
-
-    fn vtableHealthCheck(ptr: *anyopaque) bool {
-        const self: *CliChannel = @ptrCast(@alignCast(ptr));
-        return self.healthCheck();
-    }
-
-    pub const vtable = root.Channel.VTable{
-        .start = &vtableStart,
-        .stop = &vtableStop,
-        .send = &vtableSend,
-        .name = &vtableName,
-        .healthCheck = &vtableHealthCheck,
-    };
-
-    pub fn channel(self: *CliChannel) root.Channel {
-        return .{ .ptr = @ptrCast(self), .vtable = &vtable };
-    }
-};
-
-// ═══════════════════════════════════════════════════════════════════════════
-// History — persistent REPL command history (~/.nullclaw_history)
-// ═══════════════════════════════════════════════════════════════════════════
+pub fn isQuitCommand(line: []const u8) bool {
+    const trimmed = std.mem.trim(u8, line, " \t\r\n");
+    return std.mem.eql(u8, trimmed, "exit") or
+        std.mem.eql(u8, trimmed, "quit") or
+        std.mem.eql(u8, trimmed, ":q") or
+        std.mem.eql(u8, trimmed, "/quit") or
+        std.mem.eql(u8, trimmed, "/exit");
+}
 
 const MAX_HISTORY_LINES: usize = 500;
 
@@ -199,16 +119,16 @@ pub fn defaultHistoryPath(allocator: std.mem.Allocator) ![]const u8 {
 // Tests
 // ════════════════════════════════════════════════════════════════════════════
 
-test "cli quit commands" {
-    try std.testing.expect(CliChannel.isQuitCommand("exit"));
-    try std.testing.expect(CliChannel.isQuitCommand("quit"));
-    try std.testing.expect(CliChannel.isQuitCommand(":q"));
-    try std.testing.expect(CliChannel.isQuitCommand("/quit"));
-    try std.testing.expect(CliChannel.isQuitCommand("/exit"));
-    try std.testing.expect(CliChannel.isQuitCommand("  exit  "));
-    try std.testing.expect(CliChannel.isQuitCommand("  :q  "));
-    try std.testing.expect(!CliChannel.isQuitCommand("hello"));
-    try std.testing.expect(!CliChannel.isQuitCommand(""));
+test "repl quit commands" {
+    try std.testing.expect(isQuitCommand("exit"));
+    try std.testing.expect(isQuitCommand("quit"));
+    try std.testing.expect(isQuitCommand(":q"));
+    try std.testing.expect(isQuitCommand("/quit"));
+    try std.testing.expect(isQuitCommand("/exit"));
+    try std.testing.expect(isQuitCommand("  exit  "));
+    try std.testing.expect(isQuitCommand("  :q  "));
+    try std.testing.expect(!isQuitCommand("hello"));
+    try std.testing.expect(!isQuitCommand(""));
 }
 
 test "loadHistory reads file lines" {
@@ -389,20 +309,4 @@ test "loadHistory enforces max entries limit" {
 
 test "MAX_HISTORY_LINES is 500" {
     try std.testing.expectEqual(@as(usize, 500), MAX_HISTORY_LINES);
-}
-
-test "CliChannel create + healthCheck + stop leaks zero bytes" {
-    const alloc = std.testing.allocator;
-
-    // CliChannel has no config — allocator only.
-    var ch_struct = CliChannel.init(alloc);
-
-    // Acquire vtable interface.
-    const ch = ch_struct.channel();
-
-    // healthCheck must be callable in any state.
-    _ = ch.healthCheck();
-
-    // stop without start must be safe (per Channel contract).
-    ch.stop();
 }

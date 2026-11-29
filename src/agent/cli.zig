@@ -24,7 +24,7 @@ const ObserverEvent = observability.ObserverEvent;
 const subagent_mod = @import("../subagent.zig");
 const subagent_runner = @import("../subagent_runner.zig");
 const bus_mod = @import("../bus.zig");
-const cli_mod = @import("../channels/cli.zig");
+const history_mod = @import("../repl_history.zig");
 const inbound_debounce = @import("../inbound_debounce.zig");
 const security = @import("../security/policy.zig");
 const codex_support = @import("../codex_support.zig");
@@ -730,14 +730,14 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
     try w.flush();
 
     // Load command history
-    const history_path = cli_mod.defaultHistoryPath(allocator) catch null;
+    const history_path = history_mod.defaultHistoryPath(allocator) catch null;
     defer if (history_path) |hp| allocator.free(hp);
 
     var repl_history: std.ArrayListUnmanaged([]const u8) = .empty;
     defer {
         // Save history on exit
         if (history_path) |hp| {
-            cli_mod.saveHistory(repl_history.items, hp) catch {};
+            history_mod.saveHistory(repl_history.items, hp) catch {};
         }
         for (repl_history.items) |entry| allocator.free(entry);
         repl_history.deinit(allocator);
@@ -745,7 +745,7 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
 
     // Seed history from file
     if (history_path) |hp| {
-        const loaded = cli_mod.loadHistory(allocator, hp) catch null;
+        const loaded = history_mod.loadHistory(allocator, hp) catch null;
         if (loaded) |entries| {
             defer allocator.free(entries);
             for (entries) |entry| {
@@ -839,7 +839,7 @@ pub fn run(allocator: std.mem.Allocator, args: []const [:0]const u8) !void {
         };
 
         if (line.len == 0) continue;
-        if (cli_mod.CliChannel.isQuitCommand(line)) return;
+        if (history_mod.isQuitCommand(line)) return;
 
         var debounced_input = try collectCliDebouncedInput(allocator, stdin, line, cfg.messages.inbound.debounce_ms);
         defer debounced_input.deinit(allocator);

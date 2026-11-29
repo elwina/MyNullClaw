@@ -78,9 +78,7 @@ const SlashCommandKind = enum {
     config,
     capabilities,
     debug,
-    dock_telegram,
-    dock_discord,
-    dock_slack,
+    dock_qq,
     activation,
     send,
     elevated,
@@ -124,9 +122,7 @@ fn classifySlashCommand(cmd: SlashCommand) SlashCommandKind {
     if (isSlashName(cmd, "config")) return .config;
     if (isSlashName(cmd, "capabilities")) return .capabilities;
     if (isSlashName(cmd, "debug")) return .debug;
-    if (isSlashName(cmd, "dock-telegram") or isSlashName(cmd, "dock_telegram")) return .dock_telegram;
-    if (isSlashName(cmd, "dock-discord") or isSlashName(cmd, "dock_discord")) return .dock_discord;
-    if (isSlashName(cmd, "dock-slack") or isSlashName(cmd, "dock_slack")) return .dock_slack;
+    if (isSlashName(cmd, "dock-qq") or isSlashName(cmd, "dock_qq")) return .dock_qq;
     if (isSlashName(cmd, "activation")) return .activation;
     if (isSlashName(cmd, "send")) return .send;
     if (isSlashName(cmd, "elevated") or isSlashName(cmd, "elev")) return .elevated;
@@ -193,7 +189,7 @@ pub fn persistedRuntimeCommand(message: []const u8) ?[]const u8 {
             if (firstToken(tail).len == 0) break :blk null;
             break :blk message;
         },
-        .focus, .unfocus, .dock_telegram, .dock_discord, .dock_slack => message,
+        .focus, .unfocus, .dock_qq => message,
         .debug => blk: {
             if (std.ascii.eqlIgnoreCase(arg, "reset")) break :blk message;
             break :blk null;
@@ -244,10 +240,7 @@ fn parsePositiveUsize(raw: []const u8) ?usize {
 
 fn interactiveModelMenuChannel(session_id: ?[]const u8, context_channel: ?[]const u8) ?[]const u8 {
     if (context_channel) |channel| {
-        if (provider_names.providerNamesMatchIgnoreCase(channel, "telegram")) return "telegram";
-        if (provider_names.providerNamesMatchIgnoreCase(channel, "discord")) return "discord";
-        if (provider_names.providerNamesMatchIgnoreCase(channel, "slack")) return "slack";
-        if (provider_names.providerNamesMatchIgnoreCase(channel, "lark")) return "lark";
+        if (provider_names.providerNamesMatchIgnoreCase(channel, "qq")) return "qq";
     }
     const sid = session_id orelse return null;
 
@@ -255,16 +248,10 @@ fn interactiveModelMenuChannel(session_id: ?[]const u8, context_channel: ?[]cons
         const after_agent = sid["agent:".len..];
         const agent_sep = std.mem.indexOfScalar(u8, after_agent, ':') orelse return null;
         const routed = after_agent[agent_sep + 1 ..];
-        if (std.mem.startsWith(u8, routed, "telegram:")) return "telegram";
-        if (std.mem.startsWith(u8, routed, "discord:")) return "discord";
-        if (std.mem.startsWith(u8, routed, "slack:")) return "slack";
-        if (std.mem.startsWith(u8, routed, "lark:")) return "lark";
+        if (std.mem.startsWith(u8, routed, "qq:")) return "qq";
     }
 
-    if (std.mem.startsWith(u8, sid, "telegram:")) return "telegram";
-    if (std.mem.startsWith(u8, sid, "discord:")) return "discord";
-    if (std.mem.startsWith(u8, sid, "slack:")) return "slack";
-    if (std.mem.startsWith(u8, sid, "lark:")) return "lark";
+    if (std.mem.startsWith(u8, sid, "qq:")) return "qq";
     return null;
 }
 
@@ -512,17 +499,11 @@ fn renderInteractiveModelMenu(self: anytype, provider_name: []const u8, page_num
 }
 
 test "interactiveModelMenuChannel enables supported interactive channels" {
-    try std.testing.expectEqualStrings("telegram", interactiveModelMenuChannel("telegram:chat-1", null).?);
-    try std.testing.expectEqualStrings("telegram", interactiveModelMenuChannel("telegram:main:chat-1", null).?);
-    try std.testing.expectEqualStrings("discord", interactiveModelMenuChannel("discord:dm-1", null).?);
-    try std.testing.expectEqualStrings("slack", interactiveModelMenuChannel("slack:main:C123", null).?);
-    try std.testing.expectEqualStrings("lark", interactiveModelMenuChannel("lark:main:oc_123", null).?);
-    try std.testing.expectEqualStrings("telegram", interactiveModelMenuChannel("agent:main:telegram:group:42", null).?);
-    try std.testing.expectEqualStrings("discord", interactiveModelMenuChannel("agent:main:discord:direct:42", null).?);
-    try std.testing.expectEqualStrings("telegram", interactiveModelMenuChannel("agent:tg-ops:main", "telegram").?);
-    try std.testing.expectEqualStrings("discord", interactiveModelMenuChannel("agent:discord-ops:main", "discord").?);
-    try std.testing.expectEqualStrings("slack", interactiveModelMenuChannel("agent:slack-ops:main", "slack").?);
-    try std.testing.expectEqualStrings("lark", interactiveModelMenuChannel("agent:lark-ops:main", "lark").?);
+    try std.testing.expectEqualStrings("qq", interactiveModelMenuChannel("qq:chat-1", null).?);
+    try std.testing.expectEqualStrings("qq", interactiveModelMenuChannel("qq:main:chat-1", null).?);
+    try std.testing.expectEqualStrings("qq", interactiveModelMenuChannel("agent:main:qq:group:42", null).?);
+    try std.testing.expectEqualStrings("qq", interactiveModelMenuChannel("agent:qq-ops:main", "qq").?);
+    try std.testing.expect(interactiveModelMenuChannel("agent:tg-ops:main", "telegram") == null);
     try std.testing.expect(interactiveModelMenuChannel("cli", null) == null);
     try std.testing.expect(interactiveModelMenuChannel(null, null) == null);
 }
@@ -2029,7 +2010,7 @@ fn appendSkillLaunchContextBody(
     try writer.writeAll("\nOperational rules:\n");
     try writer.writeAll("- This skill is running inside the current nullclaw agent session, not as a standalone CLI process.\n");
     if (interactive) {
-        try writer.writeAll("- Interactive mode is ON. On Telegram and other supported channels, prefer `<nc_choices>...</nc_choices>` instead of `AskUserQuestion` or `mcp_question`.\n");
+        try writer.writeAll("- Interactive mode is ON. On QQ and other supported channels, prefer `<nc_choices>...</nc_choices>` instead of `AskUserQuestion` or `mcp_question`.\n");
     } else {
         try writer.writeAll("- Interactive mode is OFF. Avoid clarification loops; choose sane defaults unless missing data truly blocks progress.\n");
     }
@@ -2105,7 +2086,7 @@ fn shouldRenderSkillChoices(self: anytype) bool {
     if (!@hasField(@TypeOf(self.*), "conversation_context")) return false;
     const ctx = self.conversation_context orelse return false;
     const channel = ctx.channel orelse return false;
-    return std.ascii.eqlIgnoreCase(channel, "telegram");
+    return std.ascii.eqlIgnoreCase(channel, "qq");
 }
 
 fn appendJsonString(writer: anytype, value: []const u8) !void {
@@ -2551,7 +2532,7 @@ fn formatSkillLetterGroupMenu(
     const parsed_group = parseSkillLetterGroup(group) orelse return try formatSkillInactiveReply(self, "Unknown letter range.");
 
     if (!shouldRenderSkillChoices(self)) {
-        return try self.allocator.dupe(u8, "Letter menus are optimized for Telegram. Use /skills there to browse interactively.");
+        return try self.allocator.dupe(u8, "Letter menus are optimized for QQ. Use /skills there to browse interactively.");
     }
 
     var present: [26]bool = [_]bool{false} ** 26;
@@ -4809,17 +4790,6 @@ fn loadHotReloadConfig(backing_allocator: std.mem.Allocator) !config_module.Conf
         cfg.workspace_dir = cfg.workspace_dir_override.?;
     }
 
-    if (cfg.channels.nostr) |ns| {
-        ns.config_dir = std_compat.fs.path.dirname(config_path) orelse ".";
-    }
-    {
-        const dir = std_compat.fs.path.dirname(config_path) orelse ".";
-        const teams_mut = @constCast(cfg.channels.teams);
-        for (teams_mut) |*tc| {
-            tc.config_dir = dir;
-        }
-    }
-
     cfg.applyEnvOverrides();
     cfg.syncFlatFields();
     return cfg;
@@ -5570,9 +5540,7 @@ pub fn handleSlashCommand(self: anytype, message: []const u8) !?[]const u8 {
             }
             return try self.allocator.dupe(u8, "Supported: /debug show|reset");
         },
-        .dock_telegram => return try handleDockCommand(self, "telegram"),
-        .dock_discord => return try handleDockCommand(self, "discord"),
-        .dock_slack => return try handleDockCommand(self, "slack"),
+        .dock_qq => return try handleDockCommand(self, "qq"),
         .activation => return try handleActivationCommand(self, cmd.arg),
         .send => return try handleSendCommand(self, cmd.arg),
         .elevated => return try handleElevatedCommand(self, cmd.arg),

@@ -4,31 +4,8 @@ const Config = @import("config.zig").Config;
 
 pub const ChannelId = enum {
     cli,
-    telegram,
-    discord,
-    slack,
     webhook,
-    imessage,
-    matrix,
-    mattermost,
-    whatsapp,
-    teams,
-    irc,
-    lark,
-    dingtalk,
-    wechat,
-    wecom,
-    weixin,
-    signal,
-    email,
-    line,
     qq,
-    onebot,
-    maixcam,
-    external,
-    nostr,
-    web,
-    max,
 };
 
 pub const ChannelMeta = struct {
@@ -41,130 +18,33 @@ pub const ChannelMeta = struct {
 
 pub const ListenerMode = enum {
     none,
-    polling,
     gateway_loop,
     webhook_only,
-    send_only,
 };
 
 pub const known_channels = [_]ChannelMeta{
     .{ .id = .cli, .key = "cli", .label = "CLI", .configured_message = "CLI enabled", .listener_mode = .none },
-    .{ .id = .telegram, .key = "telegram", .label = "Telegram", .configured_message = "Telegram configured", .listener_mode = .polling },
-    .{ .id = .discord, .key = "discord", .label = "Discord", .configured_message = "Discord configured", .listener_mode = .gateway_loop },
-    .{ .id = .slack, .key = "slack", .label = "Slack", .configured_message = "Slack configured", .listener_mode = .gateway_loop },
     .{ .id = .webhook, .key = "webhook", .label = "Webhook", .configured_message = "Webhook configured", .listener_mode = .none },
-    .{ .id = .imessage, .key = "imessage", .label = "iMessage", .configured_message = "iMessage configured", .listener_mode = .gateway_loop },
-    .{ .id = .matrix, .key = "matrix", .label = "Matrix", .configured_message = "Matrix configured", .listener_mode = .polling },
-    .{ .id = .mattermost, .key = "mattermost", .label = "Mattermost", .configured_message = "Mattermost configured", .listener_mode = .gateway_loop },
-    .{ .id = .whatsapp, .key = "whatsapp", .label = "WhatsApp", .configured_message = "WhatsApp configured", .listener_mode = .webhook_only },
-    .{ .id = .teams, .key = "teams", .label = "Teams", .configured_message = "Teams configured", .listener_mode = .webhook_only },
-    .{ .id = .irc, .key = "irc", .label = "IRC", .configured_message = "IRC configured", .listener_mode = .gateway_loop },
-    .{ .id = .lark, .key = "lark", .label = "Lark", .configured_message = "Lark configured", .listener_mode = .webhook_only },
-    .{ .id = .dingtalk, .key = "dingtalk", .label = "DingTalk", .configured_message = "DingTalk configured", .listener_mode = .gateway_loop },
-    .{ .id = .wechat, .key = "wechat", .label = "WeChat", .configured_message = "WeChat configured", .listener_mode = .webhook_only },
-    .{ .id = .wecom, .key = "wecom", .label = "WeCom", .configured_message = "WeCom configured", .listener_mode = .webhook_only },
-    .{ .id = .weixin, .key = "weixin", .label = "Weixin", .configured_message = "Weixin (iLink) configured", .listener_mode = .polling },
-    .{ .id = .signal, .key = "signal", .label = "Signal", .configured_message = "Signal configured", .listener_mode = .polling },
-    .{ .id = .email, .key = "email", .label = "Email", .configured_message = "Email configured", .listener_mode = .send_only },
-    .{ .id = .line, .key = "line", .label = "Line", .configured_message = "Line configured", .listener_mode = .webhook_only },
     .{ .id = .qq, .key = "qq", .label = "QQ", .configured_message = "QQ configured", .listener_mode = .gateway_loop },
-    .{ .id = .onebot, .key = "onebot", .label = "OneBot", .configured_message = "OneBot configured", .listener_mode = .gateway_loop },
-    .{ .id = .maixcam, .key = "maixcam", .label = "MaixCam", .configured_message = "MaixCam configured", .listener_mode = .send_only },
-    .{ .id = .external, .key = "external", .label = "External", .configured_message = "External channel configured", .listener_mode = .gateway_loop },
-    .{ .id = .nostr, .key = "nostr", .label = "Nostr", .configured_message = "Nostr configured", .listener_mode = .gateway_loop },
-    .{ .id = .web, .key = "web", .label = "Web", .configured_message = "Web configured", .listener_mode = .gateway_loop },
-    .{ .id = .max, .key = "max", .label = "Max", .configured_message = "Max configured", .listener_mode = .polling },
 };
 
 pub fn isBuildEnabled(channel_id: ChannelId) bool {
     return switch (channel_id) {
-        .cli => build_options.enable_channel_cli,
-        .telegram => build_options.enable_channel_telegram,
-        .discord => build_options.enable_channel_discord,
-        .slack => build_options.enable_channel_slack,
-        .webhook => true,
-        .imessage => build_options.enable_channel_imessage,
-        .matrix => build_options.enable_channel_matrix,
-        .mattermost => build_options.enable_channel_mattermost,
-        .whatsapp => build_options.enable_channel_whatsapp,
-        .teams => build_options.enable_channel_teams,
-        .irc => build_options.enable_channel_irc,
-        .lark => build_options.enable_channel_lark,
-        .dingtalk => build_options.enable_channel_dingtalk,
-        .wechat => build_options.enable_channel_wechat,
-        .wecom => build_options.enable_channel_wecom,
-        .weixin => build_options.enable_channel_wechat,
-        .signal => build_options.enable_channel_signal,
-        .email => build_options.enable_channel_email,
-        .line => build_options.enable_channel_line,
+        .cli, .webhook => true,
         .qq => build_options.enable_channel_qq,
-        .onebot => build_options.enable_channel_onebot,
-        .maixcam => build_options.enable_channel_maixcam,
-        .external => true,
-        .nostr => build_options.enable_channel_nostr,
-        .web => build_options.enable_channel_web,
-        .max => build_options.enable_channel_max,
     };
 }
 
 pub fn isBuildEnabledByKey(comptime key: []const u8) bool {
-    if (comptime std.mem.eql(u8, key, "cli")) return build_options.enable_channel_cli;
-    if (comptime std.mem.eql(u8, key, "telegram")) return build_options.enable_channel_telegram;
-    if (comptime std.mem.eql(u8, key, "discord")) return build_options.enable_channel_discord;
-    if (comptime std.mem.eql(u8, key, "slack")) return build_options.enable_channel_slack;
-    if (comptime std.mem.eql(u8, key, "webhook")) return true;
-    if (comptime std.mem.eql(u8, key, "imessage")) return build_options.enable_channel_imessage;
-    if (comptime std.mem.eql(u8, key, "matrix")) return build_options.enable_channel_matrix;
-    if (comptime std.mem.eql(u8, key, "mattermost")) return build_options.enable_channel_mattermost;
-    if (comptime std.mem.eql(u8, key, "whatsapp")) return build_options.enable_channel_whatsapp;
-    if (comptime std.mem.eql(u8, key, "teams")) return build_options.enable_channel_teams;
-    if (comptime std.mem.eql(u8, key, "irc")) return build_options.enable_channel_irc;
-    if (comptime std.mem.eql(u8, key, "lark")) return build_options.enable_channel_lark;
-    if (comptime std.mem.eql(u8, key, "dingtalk")) return build_options.enable_channel_dingtalk;
-    if (comptime std.mem.eql(u8, key, "wechat")) return build_options.enable_channel_wechat;
-    if (comptime std.mem.eql(u8, key, "wecom")) return build_options.enable_channel_wecom;
-    if (comptime std.mem.eql(u8, key, "weixin")) return build_options.enable_channel_wechat;
-    if (comptime std.mem.eql(u8, key, "signal")) return build_options.enable_channel_signal;
-    if (comptime std.mem.eql(u8, key, "email")) return build_options.enable_channel_email;
-    if (comptime std.mem.eql(u8, key, "line")) return build_options.enable_channel_line;
     if (comptime std.mem.eql(u8, key, "qq")) return build_options.enable_channel_qq;
-    if (comptime std.mem.eql(u8, key, "onebot")) return build_options.enable_channel_onebot;
-    if (comptime std.mem.eql(u8, key, "maixcam")) return build_options.enable_channel_maixcam;
-    if (comptime std.mem.eql(u8, key, "external")) return true;
-    if (comptime std.mem.eql(u8, key, "nostr")) return build_options.enable_channel_nostr;
-    if (comptime std.mem.eql(u8, key, "web")) return build_options.enable_channel_web;
-    if (comptime std.mem.eql(u8, key, "max")) return build_options.enable_channel_max;
     return true;
 }
 
 pub fn configuredCount(cfg: *const Config, channel_id: ChannelId) usize {
     return switch (channel_id) {
         .cli => if (cfg.channels.cli) 1 else 0,
-        .telegram => cfg.channels.telegram.len,
-        .discord => cfg.channels.discord.len,
-        .slack => cfg.channels.slack.len,
         .webhook => if (cfg.channels.webhook != null) 1 else 0,
-        .imessage => cfg.channels.imessage.len,
-        .matrix => cfg.channels.matrix.len,
-        .mattermost => cfg.channels.mattermost.len,
-        .whatsapp => cfg.channels.whatsapp.len,
-        .teams => cfg.channels.teams.len,
-        .irc => cfg.channels.irc.len,
-        .lark => cfg.channels.lark.len,
-        .dingtalk => cfg.channels.dingtalk.len,
-        .wechat => cfg.channels.wechat.len,
-        .wecom => cfg.channels.wecom.len,
-        .weixin => cfg.channels.weixin.len,
-        .signal => cfg.channels.signal.len,
-        .email => cfg.channels.email.len,
-        .line => cfg.channels.line.len,
         .qq => cfg.channels.qq.len,
-        .onebot => cfg.channels.onebot.len,
-        .maixcam => cfg.channels.maixcam.len,
-        .external => cfg.channels.external.len,
-        .nostr => if (cfg.channels.nostr != null) 1 else 0,
-        .web => cfg.channels.web.len,
-        .max => cfg.channels.max.len,
     };
 }
 
@@ -208,8 +88,8 @@ pub fn contributesToDaemonSupervision(channel_id: ChannelId) bool {
 pub fn requiresRuntime(channel_id: ChannelId) bool {
     const meta = findById(channel_id) orelse return false;
     return switch (meta.listener_mode) {
-        .polling, .gateway_loop, .webhook_only => true,
-        .send_only, .none => false,
+        .gateway_loop, .webhook_only => true,
+        .none => false,
     };
 }
 
@@ -250,28 +130,16 @@ test "configuredCount handles array and optional channels" {
         .config_path = "/tmp/config.json",
         .allocator = std.testing.allocator,
         .channels = .{
-            .telegram = &[_]@import("config_types.zig").TelegramConfig{
-                .{ .account_id = "main", .bot_token = "tok" },
-            },
             .qq = &[_]@import("config_types.zig").QQConfig{
                 .{ .account_id = "main" },
                 .{ .account_id = "backup" },
             },
-            .whatsapp = &[_]@import("config_types.zig").WhatsAppConfig{
-                .{
-                    .account_id = "main",
-                    .access_token = "a",
-                    .phone_number_id = "b",
-                    .verify_token = "c",
-                },
-            },
+            .webhook = .{ .port = 8080 },
         },
     };
 
-    try std.testing.expectEqual(@as(usize, 1), configuredCount(&cfg, .telegram));
     try std.testing.expectEqual(@as(usize, 2), configuredCount(&cfg, .qq));
-    try std.testing.expectEqual(@as(usize, 1), configuredCount(&cfg, .whatsapp));
-    try std.testing.expectEqual(@as(usize, 0), configuredCount(&cfg, .line));
+    try std.testing.expectEqual(@as(usize, 1), configuredCount(&cfg, .webhook));
 }
 
 test "hasSupervisedChannels excludes webhook and cli" {
@@ -286,62 +154,40 @@ test "hasSupervisedChannels excludes webhook and cli" {
     };
     try std.testing.expect(!hasSupervisedChannels(&cfg_webhook_only));
 
-    const cfg_signal = Config{
+    const cfg_qq = Config{
         .workspace_dir = "/tmp",
         .config_path = "/tmp/config.json",
         .allocator = std.testing.allocator,
         .channels = .{
-            .signal = &[_]@import("config_types.zig").SignalConfig{
-                .{
-                    .account_id = "main",
-                    .http_url = "http://localhost:8080",
-                    .account = "+15550001111",
-                },
+            .qq = &[_]@import("config_types.zig").QQConfig{
+                .{ .account_id = "main" },
             },
         },
     };
-    try std.testing.expectEqual(isBuildEnabled(.signal), hasSupervisedChannels(&cfg_signal));
+    try std.testing.expectEqual(isBuildEnabled(.qq), hasSupervisedChannels(&cfg_qq));
 }
 
 test "hasRuntimeDependentChannels includes inbound listeners only" {
-    const cfg_send_only = Config{
+    const cfg_qq = Config{
         .workspace_dir = "/tmp",
         .config_path = "/tmp/config.json",
         .allocator = std.testing.allocator,
         .channels = .{
-            .imessage = &[_]@import("config_types.zig").IMessageConfig{
-                .{ .account_id = "main", .enabled = true },
+            .qq = &[_]@import("config_types.zig").QQConfig{
+                .{ .account_id = "main" },
             },
         },
     };
-    try std.testing.expectEqual(isBuildEnabled(.imessage), hasRuntimeDependentChannels(&cfg_send_only));
-
-    const cfg_webhook = Config{
-        .workspace_dir = "/tmp",
-        .config_path = "/tmp/config.json",
-        .allocator = std.testing.allocator,
-        .channels = .{
-            .line = &[_]@import("config_types.zig").LineConfig{
-                .{
-                    .account_id = "line-main",
-                    .access_token = "tok",
-                    .channel_secret = "sec",
-                },
-            },
-        },
-    };
-    try std.testing.expectEqual(isBuildEnabled(.line), hasRuntimeDependentChannels(&cfg_webhook));
+    try std.testing.expectEqual(isBuildEnabled(.qq), hasRuntimeDependentChannels(&cfg_qq));
 }
 
 test "findByKey finds known channels" {
-    const telegram = findByKey("telegram");
-    try std.testing.expect(telegram != null);
-    try std.testing.expectEqual(ChannelId.telegram, telegram.?.id);
-    try std.testing.expectEqualStrings("Telegram", telegram.?.label);
-    const mattermost = findByKey("mattermost");
-    try std.testing.expect(mattermost != null);
-    try std.testing.expectEqual(ChannelId.mattermost, mattermost.?.id);
+    const qq = findByKey("qq");
+    try std.testing.expect(qq != null);
+    try std.testing.expectEqual(ChannelId.qq, qq.?.id);
+    try std.testing.expectEqualStrings("QQ", qq.?.label);
     try std.testing.expect(findByKey("unknown") == null);
+    try std.testing.expect(findByKey("telegram") == null);
 }
 
 test "every known_channel has non-empty unique key and label" {
@@ -377,19 +223,8 @@ test "channel listener modes preserve daemon lifecycle semantics" {
     try std.testing.expect(!contributesToDaemonSupervision(.webhook));
     try std.testing.expect(!requiresRuntime(.webhook));
 
-    // Send-only channels still need supervisor registration for outbound
-    // delivery, but must not force provider credentials or agent sessions.
-    try std.testing.expect(contributesToDaemonSupervision(.email));
-    try std.testing.expect(!requiresRuntime(.email));
-    try std.testing.expect(contributesToDaemonSupervision(.maixcam));
-    try std.testing.expect(!requiresRuntime(.maixcam));
-
-    // Inbound channels, regardless of transport style, require an agent runtime
-    // so inbound messages can be routed into sessions.
-    try std.testing.expect(contributesToDaemonSupervision(.signal));
-    try std.testing.expect(requiresRuntime(.signal));
-    try std.testing.expect(contributesToDaemonSupervision(.discord));
-    try std.testing.expect(requiresRuntime(.discord));
-    try std.testing.expect(contributesToDaemonSupervision(.line));
-    try std.testing.expect(requiresRuntime(.line));
+    // QQ manages its own websocket loop and requires an agent runtime so
+    // inbound messages can be routed into sessions.
+    try std.testing.expect(contributesToDaemonSupervision(.qq));
+    try std.testing.expect(requiresRuntime(.qq));
 }
